@@ -7,6 +7,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+import llm_client
+from agent import AnalysisAgent, QUESTION_LIMIT, json_text
 from app_data import (category_counts, csv_bytes, probability_table, representatives,
                       route_export, threshold_table)
 from common import ROOT, read_json
@@ -384,13 +386,65 @@ def compare_models(cfg, names):
         bootstrap_panel()
 
 
-def analysis_agent(cfg, names):
+def analysis_agent(_cfg, _names):
     st.title("Ask the analysis agent")
-    st.info("The API analysis agent will be connected in checkpoint 3. Live agent evaluation is pending your API setup.")
-    st.text_area("Analysis question", height=130, key="analysis_question",
-                 placeholder="On selection data, which category pair has the most mistakes? Show three enquiries.")
-    st.button("Ask agent", disabled=True, help="Available after the API tools and controller are integrated.")
-    st.caption("The connected agent will show its answer, supporting source/run IDs, and an expandable tool-call trace.")
+    st.caption("Ask about fit, selection, or calibration data and saved model results.")
+    settings = None
+    try:
+        settings = llm_client.load_api_settings()
+        st.caption(f"Ask sends your question and relevant tool results to the {settings.model} API.")
+    except llm_client.LLMError as error:
+        st.info(str(error))
+
+    with st.form("analysis_form"):
+        question = st.text_area("Analysis question", height=130, key="analysis_question", max_chars=QUESTION_LIMIT,
+                                placeholder="On selection data, which recorded/predicted category pair has the "
+                                            "most mistakes for the chosen classifier? Show three of those enquiries.")
+        submitted = st.form_submit_button("Ask agent", type="primary", disabled=settings is None)
+    if submitted:
+        st.session_state.pop("analysis_trace", None)
+        if not question.strip():
+            st.error("Enter an analysis question.")
+        else:
+            try:
+                with st.spinner("Checking the saved results…"), llm_client.OpenAIClient(settings) as client:
+                    st.session_state.analysis_trace = AnalysisAgent(client).answer(question)
+            except OSError:
+                st.error("The agent could not read a required project file or open the local trace file.")
+
+    trace = st.session_state.get("analysis_trace")
+    if trace is None:
+        return
+    st.subheader("Analysis result")
+    st.caption("Submitted question")
+    st.text(trace["question"])
+    if trace["error"]:
+        st.error(trace["error"]["message"])
+    else:
+        st.text(trace["answer"])
+
+    evidence = trace["evidence"]
+    if evidence["run_ids"] or evidence["source_ids"]:
+        st.subheader("Supporting evidence")
+        if evidence["run_ids"]:
+            st.caption("Result runs")
+            st.text("\n".join(evidence["run_ids"]))
+        if evidence["source_ids"]:
+            st.caption("Source rows")
+            st.text(" · ".join(evidence["source_ids"]))
+    st.caption(f"{len(trace['model_replies'])} API replies · {trace['tool_requests']} tool requests · "
+               f"{trace['duration_seconds']:.2f} seconds")
+    with st.expander("Tool calls and results"):
+        if not trace["calls"]:
+            st.caption("This question produced no tool calls.")
+        for index, call in enumerate(trace["calls"], start=1):
+            st.text(f"{index}. {call['name'] or 'Invalid tool request'} · {call['call_id'] or 'No call ID'}")
+            st.json({"arguments": call["arguments"] if call["arguments"] is not None else call["raw_arguments"],
+                     "result": call["result"]}, expanded=False)
+    if trace.get("trace_save_error"):
+        st.warning(trace["trace_save_error"])
+    st.download_button("Download trace", json_text(trace).encode("utf-8"), file_name=f"analysis_{trace['execution_id']}.json",
+                       mime="application/json", on_click="ignore")
 
 
 def main():

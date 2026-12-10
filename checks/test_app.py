@@ -202,7 +202,12 @@ def test_missing_encoder_is_visible(app, monkeypatch):
     assert "download_models.py" in app.error[0].value
 
 
-def test_agent_screen_is_explicitly_pending(app):
+def test_agent_screen_without_api_key(app, monkeypatch, tmp_path):
+    import llm_client
+
+    load_settings = llm_client.load_api_settings
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setattr(llm_client, "load_api_settings", lambda: load_settings(tmp_path))
     app.sidebar.radio(key="screen").set_value("Ask the analysis agent").run()
     assert app.button[0].disabled
-    assert "checkpoint 3" in app.info[0].value
+    assert "OPENAI_API_KEY" in app.info[0].value

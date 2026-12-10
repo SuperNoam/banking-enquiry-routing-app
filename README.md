@@ -2,10 +2,9 @@
 
 Foundations of Data Science, Option A. Continued from starter commit `58937af`;
 the original 12 intents, source IDs and development split assignments are retained.
-Checkpoint 2 adds the five-screen Streamlit workspace and Windows-verified
-routing, saved-result inspection and CSV exports. The analysis-agent screen
-shows its pending integration status. The API controller and written report
-follow in later checkpoints.
+Checkpoint 3 connects the analysis-agent screen to the API controller and five
+validated tools. The five-screen workspace also includes routing, saved-result
+inspection and CSV exports. Live agent evaluation and the written report are pending.
 
 ## Install and reproduce
 
@@ -28,8 +27,8 @@ python train_evaluate.py --config config.json
 Saved classifiers and results are included. Download the fixed MiniLM encoder
 once (about 90 MB). Its model ID and immutable revision are in `config.json`;
 `download_models.py` retrieves the required files. Encoder weights/caches are
-ignored by Git. No local generative LLM is used. Copy `.env.example` to `.env`
-and add your API key later; `.env` must never be committed.
+ignored by Git. MiniLM is the fixed feature encoder for classification. The
+analysis agent uses the configured OpenAI API.
 
 ## Data and attribution
 
@@ -84,28 +83,94 @@ per row. Source IDs use zero-based original row indexes (`train_00000`).
   per-category scores, confusion counts, actual mistakes, selection results,
   original/adjusted reliability, frozen review outcomes and the fixed paired
   bootstrap. Downloads carry the selected model, subset and run references.
-- **Ask the analysis agent** provides the question interface and an explicit
-  pending status. Its Ask button will be enabled when the API tools and
-  controller are integrated in checkpoint 3. Live API evaluation awaits the
-  user's key setup and execution.
+- **Ask the analysis agent** accepts questions about development data or saved
+  model results. It shows the answer or error, source and result-run IDs, and an
+  expandable trace of tool requests and outputs.
 
 Source examples are displayed as data. Routing validation clears an earlier
 result when a subsequent submission fails. Missing encoder files produce an
 actionable error; the saved-result screens can still be used.
 
-Official test files belong in the submission (PDF pages 11–15, 24). Only agent
-retrieval of test data is prohibited. Development result partitions are saved
-separately for the agent. `calibration.csv` has `kind=confidence_bin`,
+Official test results appear in Compare models. The agent reads the saved fit,
+selection and calibration partitions. `calibration.csv` has `kind=confidence_bin`,
 `threshold_trial` or `saved_rule`. Undefined values are empty CSV cells/JSON null.
 Zero-denominator precision/recall/F1 are 0. Actual losses use stable log-softmax.
 
+## API analysis agent
+
+When you are ready for live use, copy `.env.example` to `.env` if needed and set
+`OPENAI_API_KEY` locally. Keep `.env` out of Git. Ask is enabled after the app
+finds the key. The adapter uses Chat Completions with the tool-capable model named
+by `OPENAI_MODEL`. The default is `gpt-6-luna`, with reasoning disabled for tool
+calling on this endpoint. If your `.env` still specifies `gpt-4.1-mini`, update
+`OPENAI_MODEL` before its scheduled retirement. The app sends the submitted
+question and relevant tool outputs to the configured API when you press Ask.
+[GPT-6 Luna documentation](https://developers.openai.com/api/docs/models/gpt-6-luna)
+[OpenAI model deprecations](https://developers.openai.com/api/docs/deprecations)
+
+The [tool registry](tools.py) validates inputs and reads only development
+partitions. The [prompt](prompts/analysis_agent.txt) and real project settings
+start each question. The [controller](agent.py) permits at most 16 model replies,
+12 tool requests and two correction attempts, and records each request and its
+result. The [API adapter](llm_client.py) passes results back with their call IDs.
+[OpenAI function-calling guide](https://developers.openai.com/api/docs/guides/function-calling)
+
+For the project demonstration, ask this in the app after setting the key.
+
+> On selection data, which recorded/predicted category pair has the most mistakes for the chosen classifier? Show three of those enquiries.
+
+Expand **Tool calls and results** to inspect the metrics request and the example
+request that follows it. If fewer than three enquiries match, the answer should
+show the available examples. **Download trace** saves the question, answer and
+evidence. The app also appends its traces to `results/runtime_traces.jsonl`,
+which Git ignores.
+
+## Agent evaluation
+
+The [evaluation plan](agent_tests.json) contains 12 questions, expected facts
+and explicit grading conditions derived from saved data. Four questions repeat
+three times each. The others run once, for 20 separate conversations.
+
+```bash
+python evaluate_agent.py
+```
+
+This checks the plan and references offline. Regenerate the plan with
+`python evaluate_agent.py --write-plan` if the statistical artifacts change.
+When ready to use your API key, run the evaluation yourself.
+
+```bash
+python evaluate_agent.py --live
+```
+
+The runner prints a fresh directory under `work/agent_evaluation/` and writes
+the plan, `agent_traces.jsonl` and `agent_results.csv` there. Inspect every answer
+and its calls against the saved reference and pass conditions. Accept any valid
+tool sequence that meets the conditions. For the worked question, check that
+the example call follows the metrics result and uses the recorded/predicted
+pair, subset and model from that result.
+
+The runner records controller errors and missing required evidence as failures.
+Other outcomes are `pending_review`. In a CSV editor, fill in `pass_fail` with
+`pass` or `fail` and add a reason in `review_notes` for every failure. Preserve
+the other cells and compare repetitions of the same question. Verify the reviewed
+files using the path printed by the runner.
+
+```bash
+python evaluate_agent.py --check-results "work/agent_evaluation/<run-directory>"
+```
+
+Review the recorded question and result text before adding the evaluation files
+to the final submission. The work directory stays local during evaluation.
+Live execution and grading are pending. See [checkpoint 3 verification](docs/milestone-03.txt).
+
 ## Current validation
 
-45 checks pass on Windows with Python 3.12.16, including the original nine
-statistical checks and 36 interface/export checks. The real-inference check
-runs when the pinned encoder has been downloaded; pytest reports it as skipped
-when the weights are unavailable. Browser checks also exercised navigation,
-routing and actual CSV downloads.
+The Windows checks exercise the statistical outputs, interface and exports,
+agent validation, provider message handling with mocked HTTP, and the evaluation
+runner with scripted replies. A test changes official test labels in temporary
+copies and verifies that fitted artifacts and development results stay identical.
+The real-inference check runs when the pinned encoder is available.
 
 Route uses encoder C=10, T=0.673121, threshold 0.5. Official test accuracy is
 95.833%. A delivery enquiry phrased as "My payment card still has not arrived."

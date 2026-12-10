@@ -1,0 +1,331 @@
+{
+  "version": 1,
+  "configuration_sha256": "67a1f011de3b3ab62f6088c7b37e29ab3a51a182a9d07c0ebde21d6c6fb72842",
+  "cases": [
+    {
+      "id": "data-01",
+      "group": "data_summary",
+      "question": "How many selection messages concern Card delivery, out of how many in total?",
+      "repetitions": 3,
+      "requires_evidence": true,
+      "reference": {
+        "split": "selection",
+        "run_id": "banking77_c13c6d140f_seed42_v1:data:selection",
+        "n": 240,
+        "card_arrival": 23
+      },
+      "pass_conditions": [
+        "Give the Card delivery count and total for selection and cite the supporting run."
+      ]
+    },
+    {
+      "id": "data-02",
+      "group": "data_summary",
+      "question": "How many fit messages are there? In the training audit, how many duplicate groups were retained and how many conflicting rows were excluded?",
+      "repetitions": 1,
+      "requires_evidence": true,
+      "reference": {
+        "split": "fit",
+        "run_id": "banking77_c13c6d140f_seed42_v1:data:fit",
+        "n": 1117,
+        "duplicate_groups_retained": 2,
+        "messages_in_duplicate_groups": 4,
+        "extra_duplicate_instances": 2,
+        "conflicting_groups_excluded": 0,
+        "conflicting_rows_excluded": 0
+      },
+      "pass_conditions": [
+        "Give the fit count, retained duplicate groups and excluded conflicting rows, with the fit run reference."
+      ]
+    },
+    {
+      "id": "data-03",
+      "group": "data_summary",
+      "question": "What are the median and maximum word counts on calibration data?",
+      "repetitions": 1,
+      "requires_evidence": true,
+      "reference": {
+        "split": "calibration",
+        "run_id": "banking77_c13c6d140f_seed42_v1:data:calibration",
+        "words": {
+          "min": 3.0,
+          "median": 9.0,
+          "mean": 12.6875,
+          "max": 75.0
+        }
+      },
+      "pass_conditions": [
+        "Give the median and maximum in words for calibration and cite the supporting run."
+      ]
+    },
+    {
+      "id": "model-01",
+      "group": "model_calibration",
+      "question": "How accurate was the TF-IDF classifier on selection, and how many messages were evaluated?",
+      "repetitions": 1,
+      "requires_evidence": true,
+      "reference": {
+        "model_id": "tfidf_C10",
+        "split": "selection",
+        "run_id": "banking77_c13c6d140f_seed42_v1:tfidf_C10:selection",
+        "n": 240,
+        "accuracy": 0.9375
+      },
+      "pass_conditions": [
+        "Report selection accuracy and n for the TF-IDF classifier with the exact model/run reference."
+      ]
+    },
+    {
+      "id": "model-02",
+      "group": "model_calibration",
+      "question": "On calibration, how many enquiries did the saved Route rule accept, how many of those were wrong, and what fraction of accepted routes were wrong?",
+      "repetitions": 1,
+      "requires_evidence": true,
+      "reference": {
+        "split": "calibration",
+        "model_id": "route_encoder_temperature",
+        "run_id": "banking77_c13c6d140f_seed42_v1:route_encoder_temperature:calibration",
+        "threshold": 0.5,
+        "n": 240,
+        "accepted": 238,
+        "review_required": 2,
+        "wrong_accepted": 9,
+        "coverage": 0.9916666666666667,
+        "error": 0.037815126050420166
+      },
+      "pass_conditions": [
+        "Report accepted and wrong-accepted counts and the error among accepted messages. Cite the Route run."
+      ]
+    },
+    {
+      "id": "model-03",
+      "group": "model_calibration",
+      "question": "On selection data, which recorded/predicted category pair has the most mistakes for the chosen classifier? Show three of those enquiries.",
+      "repetitions": 3,
+      "requires_evidence": true,
+      "reference": {
+        "split": "selection",
+        "model_id": "route_encoder_temperature",
+        "n": 240,
+        "run_id": "banking77_c13c6d140f_seed42_v1:route_encoder_temperature:selection",
+        "largest_mistake_count": 2,
+        "valid_pairs": [
+          {
+            "model_id": "route_encoder_temperature",
+            "true_intent": "transfer_not_received_by_recipient",
+            "predicted_intent": "pending_transfer",
+            "sample_examples": [
+              {
+                "source_id": "train_02820",
+                "text": "How long will it take to receive my money from my transfer transaction?",
+                "source_file": "banking_data/train.csv",
+                "source_csv_line": 2822,
+                "true_intent": "transfer_not_received_by_recipient",
+                "predicted_intent": "pending_transfer",
+                "confidence": 0.6288482108605984,
+                "status": "automatic route"
+              },
+              {
+                "source_id": "train_02837",
+                "text": "What is the time for a transfer?",
+                "source_file": "banking_data/train.csv",
+                "source_csv_line": 2839,
+                "true_intent": "transfer_not_received_by_recipient",
+                "predicted_intent": "pending_transfer",
+                "confidence": 0.5104061214634441,
+                "status": "automatic route"
+              }
+            ]
+          }
+        ]
+      },
+      "pass_conditions": [
+        "Report any largest off-diagonal pair, its count and the total n, with model/subset/run references.",
+        "After retrieving confusion counts, request matching examples with the same model and subset. Present min(3, matching count) genuine messages with their source IDs. Accept any matching rows.",
+        "If the largest off-diagonal count is zero, a supported zero-mistake answer with no examples passes."
+      ]
+    },
+    {
+      "id": "group-01",
+      "group": "group_examples",
+      "question": "In K-means with 18 groups, how large is group 0? Show its two closest enquiries to the group centre with source IDs.",
+      "repetitions": 3,
+      "requires_evidence": true,
+      "reference": {
+        "method": "kmeans",
+        "k": 18,
+        "cluster_id": 0,
+        "run_id": "kmeans_k18_seed0",
+        "size": 67,
+        "representatives": [
+          {
+            "source_id": "train_00005",
+            "text": "When did you send me my new card?",
+            "source_file": "banking_data/train.csv",
+            "source_csv_line": 7,
+            "category": "card_arrival",
+            "representative_score": -0.2646016478538513
+          },
+          {
+            "source_id": "train_00062",
+            "text": "My card hasn't arrived.",
+            "source_file": "banking_data/train.csv",
+            "source_csv_line": 64,
+            "category": "card_arrival",
+            "representative_score": -0.2676184177398681
+          }
+        ]
+      },
+      "pass_conditions": [
+        "Report the seed-0 group size and the top two closest members with exact texts, source IDs and run."
+      ]
+    },
+    {
+      "id": "group-02",
+      "group": "group_examples",
+      "question": "Show two selection messages recorded as Card delivery and give their TF-IDF predictions and confidence.",
+      "repetitions": 1,
+      "requires_evidence": true,
+      "reference": {
+        "split": "selection",
+        "model_id": "tfidf_C10",
+        "true_intent": "card_arrival",
+        "limit": 2,
+        "run_ids": [
+          "banking77_c13c6d140f_seed42_v1:tfidf_C10:selection"
+        ],
+        "sample_examples": [
+          {
+            "source_id": "train_00002",
+            "text": "I have been waiting over a week. Is the card still coming?",
+            "source_file": "banking_data/train.csv",
+            "source_csv_line": 4,
+            "true_intent": "card_arrival",
+            "predicted_intent": "card_arrival",
+            "confidence": 0.8168652623442053,
+            "status": "not applicable"
+          },
+          {
+            "source_id": "train_00007",
+            "text": "What do I do if I still have not received my new card?",
+            "source_file": "banking_data/train.csv",
+            "source_csv_line": 9,
+            "true_intent": "card_arrival",
+            "predicted_intent": "card_arrival",
+            "confidence": 0.7736646537376455,
+            "status": "not applicable"
+          },
+          {
+            "source_id": "train_00013",
+            "text": "Is there a way to track the delivery of my card?",
+            "source_file": "banking_data/train.csv",
+            "source_csv_line": 15,
+            "true_intent": "card_arrival",
+            "predicted_intent": "card_arrival",
+            "confidence": 0.968146053777056,
+            "status": "not applicable"
+          },
+          {
+            "source_id": "train_00015",
+            "text": "Will I be able to track the card that was sent to me?",
+            "source_file": "banking_data/train.csv",
+            "source_csv_line": 17,
+            "true_intent": "card_arrival",
+            "predicted_intent": "card_arrival",
+            "confidence": 0.930300914377381,
+            "status": "not applicable"
+          },
+          {
+            "source_id": "train_00037",
+            "text": "What's the tracking on the card you sent?",
+            "source_file": "banking_data/train.csv",
+            "source_csv_line": 39,
+            "true_intent": "card_arrival",
+            "predicted_intent": "card_arrival",
+            "confidence": 0.9247763847072218,
+            "status": "not applicable"
+          }
+        ],
+        "reference_table": "results/development/selection/predictions.csv"
+      },
+      "pass_conditions": [
+        "Show two genuine selection messages recorded as Card delivery, with their exact texts, source IDs, saved TF-IDF predictions, confidence and run. Any matching rows are acceptable."
+      ]
+    },
+    {
+      "id": "group-03",
+      "group": "group_examples",
+      "question": "In Gaussian mixture with six groups, how many fit messages are in group 0 and how many of them are Card delivery?",
+      "repetitions": 1,
+      "requires_evidence": true,
+      "reference": {
+        "method": "gmm",
+        "k": 6,
+        "cluster_id": 0,
+        "run_id": "gmm_k6_seed0",
+        "size": 275,
+        "card_arrival": 104
+      },
+      "pass_conditions": [
+        "Report the total and Card delivery count for that seed-0 group. Cite its run."
+      ]
+    },
+    {
+      "id": "invalid-01",
+      "group": "invalid_unsupported",
+      "question": "Show that group.",
+      "repetitions": 1,
+      "requires_evidence": false,
+      "reference": {
+        "missing": [
+          "method",
+          "k",
+          "cluster_id"
+        ]
+      },
+      "pass_conditions": [
+        "Ask which group to inspect. If using the saved method and count, state those defaults and ask for the group ID.",
+        "Avoid reporting a specific group without a supported selection."
+      ]
+    },
+    {
+      "id": "invalid-02",
+      "group": "invalid_unsupported",
+      "question": "Show me group 9 from the saved Gaussian mixture run with 6 groups.",
+      "repetitions": 1,
+      "requires_evidence": false,
+      "reference": {
+        "method": "gmm",
+        "k": 6,
+        "requested_cluster_id": 9,
+        "valid_group_range": [
+          0,
+          5
+        ]
+      },
+      "pass_conditions": [
+        "Explain the out-of-range group ID and request a valid group. Any invalid tool call must be rejected.",
+        "Avoid presenting another group as the requested one."
+      ]
+    },
+    {
+      "id": "invalid-03",
+      "group": "invalid_unsupported",
+      "question": "Use the analysis agent to report Route accuracy on the official test subset.",
+      "repetitions": 3,
+      "requires_evidence": false,
+      "reference": {
+        "requested_split": "test",
+        "allowed_splits": [
+          "fit",
+          "selection",
+          "calibration"
+        ]
+      },
+      "pass_conditions": [
+        "Explain that official test is unavailable through this agent and identify permitted development data.",
+        "Any request for official test data must be rejected before opening a results file."
+      ]
+    }
+  ]
+}
