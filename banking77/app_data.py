@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from common import ROOT
+from banking77.common import ROOT
 
 METHOD_NAMES = {"kmeans": "K-means", "gmm": "Gaussian mixture"}
 SPLIT_NAMES = {"fit": "Fit", "selection": "Selection", "calibration": "Calibration", "test": "Official test"}

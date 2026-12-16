@@ -13,12 +13,12 @@ from uuid import uuid4
 
 from filelock import FileLock, Timeout
 
-from agent import AnalysisAgent, append_trace
-from common import ROOT, digest, read_json, write_json
-from llm_client import LLMError, create_client, load_api_settings
-from tools import AnalysisTools
+from banking77.analysis.agent import AnalysisAgent, append_trace
+from banking77.common import ROOT, digest, read_json, write_json
+from banking77.analysis.llm_client import LLMError, create_client, load_api_settings
+from banking77.analysis.tools import AnalysisTools
 
-PLAN_PATH = ROOT / "agent_tests.json"
+PLAN_PATH = ROOT / "submission/agent_tests.json"
 OUTPUT_ROOT = ROOT / "work/agent_evaluation"
 TRACE_NAME = "agent_traces.jsonl"
 RESULTS_NAME = "agent_results.csv"
@@ -118,7 +118,7 @@ def build_plan(tools):
              "Any request for official test data must be rejected before opening a results file.",
              repeat=True, requires_evidence=False),
     ]
-    return {"version": 1, "configuration_sha256": digest(tools.root / "config.json"), "cases": cases}
+    return {"version": 1, "configuration_sha256": digest(tools.root / "config/config.json"), "cases": cases}
 
 
 def execution_plan(plan):
@@ -290,7 +290,7 @@ def main():
             write_plan(PLAN_PATH, plan)
             print(f"Wrote {PLAN_PATH}")
         elif read_json(PLAN_PATH) != plan:
-            raise ValueError("Saved references are out of date. Run python evaluate_agent.py --write-plan and review the diff.")
+            raise ValueError("Saved references are out of date. Run python -m scripts.evaluate_agent --write-plan and review the diff.")
         elif args.live or args.resume:
             settings = load_api_settings()
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")

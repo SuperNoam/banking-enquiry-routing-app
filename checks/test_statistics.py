@@ -6,9 +6,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from clustering import entropy_mi
-from common import ROOT, digest, read_json
-from models import (Router, choose_review_rule, losses, probabilities, reliability_bins,
+from banking77.clustering import entropy_mi
+from banking77.common import ROOT, digest, read_json
+from banking77.models import (Router, choose_review_rule, losses, probabilities, reliability_bins,
                     review_outcome, score_probabilities)
 
 
@@ -32,7 +32,7 @@ def test_saved_splits_match_starter_and_keep_groups():
 
 
 def test_all_saved_probabilities_and_order():
-    cfg = read_json(ROOT / "config.json")
+    cfg = read_json(ROOT / "config/config.json")
     df = pd.read_csv(ROOT / "results/predictions.csv")
     cols = [f"p__{label}" for label in cfg["category_order"]]
     p = df[cols].to_numpy()
@@ -85,7 +85,7 @@ def test_bins_boundaries_and_entropy():
 
 def test_frozen_settings_and_fit_only_vocabulary():
     freeze = read_json(ROOT / "artifacts/freeze_manifest.json")
-    assert freeze["config_sha256"] == digest(ROOT / "config.json")
+    assert freeze["config_sha256"] == digest(ROOT / "config/config.json")
     assert freeze["models_sha256"] == digest(ROOT / "artifacts/classifiers.joblib")
     bundle = joblib.load(ROOT / "artifacts/classifiers.joblib")
     fit = pd.read_csv(ROOT / "data/development/fit.csv")
@@ -96,7 +96,7 @@ def test_frozen_settings_and_fit_only_vocabulary():
 
 
 def test_saved_metrics_recalculate():
-    cfg = read_json(ROOT / "config.json")
+    cfg = read_json(ROOT / "config/config.json")
     pred = pd.read_csv(ROOT / "results/predictions.csv")
     metrics = pd.read_csv(ROOT / "results/metrics.csv")
     for row in metrics.itertuples():

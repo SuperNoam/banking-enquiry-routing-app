@@ -9,9 +9,9 @@ from threading import Lock
 from time import perf_counter
 from uuid import uuid4
 
-from common import ROOT, digest
-from llm_client import LLMError
-from tools import AnalysisTools
+from banking77.common import ROOT, digest
+from banking77.analysis.llm_client import LLMError
+from banking77.analysis.tools import AnalysisTools
 
 MAX_MODEL_REPLIES = 16
 MAX_TOOL_REQUESTS = 12
@@ -108,7 +108,7 @@ class AnalysisAgent:
             "model_requested": self.client.model,
             "prompt_sha256": self.prompt_sha256,
             "settings": self.tools.settings,
-            "configuration_sha256": digest(self.tools.root / "config.json"),
+            "configuration_sha256": digest(self.tools.root / "config/config.json"),
             "model_replies": [], "calls": [], "answer": None, "error": None,
             "tool_requests": 0, "corrections": 0,
         }

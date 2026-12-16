@@ -7,13 +7,13 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-import llm_client
-from agent import AnalysisAgent, QUESTION_LIMIT, json_text
-from app_data import (METHOD_NAMES, SPLIT_NAMES, category_counts, csv_bytes, percent, probability_table,
+from banking77.analysis import llm_client
+from banking77.analysis.agent import AnalysisAgent, QUESTION_LIMIT, json_text
+from banking77.app_data import (METHOD_NAMES, SPLIT_NAMES, category_counts, csv_bytes, percent, probability_table,
                       representatives, route_export, table, threshold_table)
-from common import ROOT, read_json
-from data import DEVELOPMENT_SPLITS, load_intents
-from models import MODEL_NAMES, Router
+from banking77.common import ROOT, read_json
+from banking77.data import DEVELOPMENT_SPLITS, load_intents
+from banking77.models import MODEL_NAMES, Router
 
 TEAL = "#087f8c"
 NAVY = "#243d5a"
@@ -448,7 +448,7 @@ def main():
         [data-testid="stSidebar"] h1 {font-size: 1.5rem;}
         button[kind="primary"] {border-radius: 7px;}
     </style>""")
-    cfg = read_json(ROOT / "config.json")
+    cfg = read_json(ROOT / "config/config.json")
     names = load_intents()["label_to_display"]
     pages = {"Data overview": data_overview, "Route an enquiry": route_enquiry,
              "Explore request groups": explore_groups, "Compare models": compare_models,

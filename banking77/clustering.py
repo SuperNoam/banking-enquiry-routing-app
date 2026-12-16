@@ -8,7 +8,7 @@ from sklearn.decomposition import PCA
 from sklearn.metrics import adjusted_rand_score
 from sklearn.mixture import GaussianMixture
 
-from common import save_csv, write_json
+from banking77.common import save_csv, write_json
 
 
 def entropy_mi(groups, labels, k, n_labels=12):

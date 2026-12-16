@@ -8,13 +8,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from common import ROOT, digest, read_json, save_csv, write_json
+from banking77.common import ROOT, digest, read_json, save_csv, write_json
 
 SPLIT_SEED = 42
 DEVELOPMENT_SPLITS = ("fit", "selection", "calibration")
 
 
-def load_intents(intents_path: str | Path = ROOT / "intents.json") -> dict:
+def load_intents(intents_path: str | Path = ROOT / "config/intents.json") -> dict:
     """Load the ordered labels, display names and definitions used by all screens."""
     data = read_json(intents_path)
     order = data["category_order"]
@@ -86,7 +86,7 @@ def source_rows(path, prefix, intents):
 
 def prepare_development(root=ROOT):
     """Write the training audit and three development subsets without reading test data."""
-    intents = load_intents(root / "intents.json")
+    intents = load_intents(root / "config/intents.json")
     train = source_rows(root / "banking_data/train.csv", "train", intents)
     label_counts = train.groupby("dup_group_id").category.nunique()
     conflicts = label_counts[label_counts > 1].index
@@ -122,7 +122,7 @@ def prepare_development(root=ROOT):
 def prepare_test(root=ROOT):
     if not (root / "artifacts/freeze_manifest.json").exists():
         raise RuntimeError("Freeze all fitted settings before opening official test")
-    intents = load_intents(root / "intents.json")
+    intents = load_intents(root / "config/intents.json")
     test = source_rows(root / "banking_data/test.csv", "test", intents)
     test["split"] = "test"
     test["is_duplicate_group"] = False

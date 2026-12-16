@@ -10,7 +10,7 @@ from scipy.optimize import minimize_scalar
 from scipy.special import log_softmax, softmax
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 
-from common import ROOT, read_json
+from banking77.common import ROOT, read_json
 
 MODEL_NAMES = {
     "frequency": "Category-frequency baseline",
@@ -86,10 +86,10 @@ def choose_review_rule(p, targets):
 def load_encoder(root_string=str(ROOT)):
     from sentence_transformers import SentenceTransformer
     root = Path(root_string)
-    cfg = read_json(root / "config.json")["encoder"]
+    cfg = read_json(root / "config/config.json")["encoder"]
     path = root / cfg["path"]
     if not (path / "model.safetensors").exists():
-        raise FileNotFoundError("MiniLM is missing. Run: python download_models.py")
+        raise FileNotFoundError("MiniLM is missing. Run: python -m scripts.download_models")
     encoder = SentenceTransformer(str(path), device="cpu", local_files_only=True)
     encoder.eval()
     return encoder
@@ -105,7 +105,7 @@ class Router:
     """Read saved artifacts only. Inference never fits any model."""
     def __init__(self, root=ROOT):
         self.root = root
-        self.config = read_json(root / "config.json")
+        self.config = read_json(root / "config/config.json")
         self.labels = self.config["category_order"]
         self.bundle = joblib.load(root / "artifacts/classifiers.joblib")
 

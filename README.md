@@ -3,8 +3,8 @@
 Foundations of Data Science, Option A. The app routes enquiries across 12 banking
 categories and lets a support manager inspect the evidence behind each result.
 
-**Checkpoint 4 draft** · [Report](report.pdf) · [AI development log](ai_log.md) ·
-[Demo script](demo_script.md) · [Agent evaluation plan](agent_tests.json)
+**Checkpoint 4 draft** · Report (`submission/report.pdf`) · [AI development log](submission/ai_log.md) ·
+Demo script (`submission/demo_script.md`) · [Agent evaluation plan](submission/agent_tests.json)
 
 The statistics and five screens work from saved files. The live API evaluation,
 manual comparison and three-minute recording are pending.
@@ -17,7 +17,7 @@ feature encoder once (about 90 MB), run the offline checks and start Streamlit.
 
 ```powershell
 python -m pip install -r requirements.txt
-python download_models.py
+python -m scripts.download_models
 python -m pytest checks
 python -m streamlit run app.py
 ```
@@ -43,7 +43,7 @@ tool validation, mocked provider requests and the evaluation runner.
 The repository includes the original [training file](banking_data/train.csv)
 (10,003 rows) and [test file](banking_data/test.csv) (3,080 rows) from
 [PolyAI BANKING77](https://github.com/PolyAI-LDN/task-specific-datasets/tree/master/banking_data).
-See the [CC BY 4.0 licence](banking_data/LICENSE), [attribution](THIRD_PARTY.md)
+See the [CC BY 4.0 licence](banking_data/LICENSE), [attribution](submission/THIRD_PARTY.md)
 and [Casanueva et al. (2020)](https://arxiv.org/abs/2003.04807).
 
 To download separate copies for comparison without overwriting the frozen data,
@@ -57,7 +57,7 @@ Invoke-WebRequest "$base/train.csv" -OutFile work/banking_data/train.csv
 Invoke-WebRequest "$base/test.csv" -OutFile work/banking_data/test.csv
 ```
 
-The [ordered labels and definitions](intents.json) preserve the starter selection
+The [ordered labels and definitions](config/intents.json) preserve the starter selection
 from commit `58937af`. The categories cover four queues a support manager can
 assign to different teams. Counts below use only the training file.
 
@@ -76,7 +76,7 @@ likewise require different follow-up. The report gives both source examples.
 
 ## Reproduce the statistical results
 
-[Data preparation](data.py) assigns IDs from zero-based source rows before
+[Data preparation](banking77/data.py) assigns IDs from zero-based source rows before
 filtering. Each retained row carries the original text, label, CSV line and file
 hash. Duplicate groups stay together. The seed-42 split preserves 1,117 fit,
 240 selection and 240 calibration messages. The 480 retained official test
@@ -85,11 +85,11 @@ messages are evaluated after the settings and fitted models are frozen.
 Run the following **only to regenerate** the saved models, settings and results.
 
 ```powershell
-python train_evaluate.py --config config.json
+python train_evaluate.py --config config/config.json
 ```
 
-[Training and evaluation](train_evaluate.py) use the [classifiers](models.py)
-and [clustering code](clustering.py). The saved Route model uses the encoder
+[Training and evaluation](train_evaluate.py) use the [classifiers](banking77/models.py)
+and [clustering code](banking77/clustering.py). The saved Route model uses the encoder
 with C=10, temperature 0.673121 and a 0.5 review threshold. It correctly routed
 460 of 480 official test enquiries. High-confidence mistakes can still pass
 the review rule. The report examines three actual errors.
@@ -97,7 +97,7 @@ the review rule. The report examines three actual errors.
 | Evidence | Saved files |
 | --- | --- |
 | Preparation | [Audit](data/development_summary.json), [development](data/development.csv), [exclusions](data/excluded.csv), [official test](data/official_test.csv), [overlap](results/test_overlap_audit.json) |
-| Frozen run | [Settings and encoder revision](config.json), [manifest](artifacts/freeze_manifest.json), [fitted classifiers](artifacts/classifiers.joblib), [embeddings](artifacts/development_embeddings.npy), [PCA](artifacts/pca.joblib), [group models](artifacts/clustering.joblib) |
+| Frozen run | [Settings and encoder revision](config/config.json), [manifest](artifacts/freeze_manifest.json), [fitted classifiers](artifacts/classifiers.joblib), [embeddings](artifacts/development_embeddings.npy), [PCA](artifacts/pca.joblib), [group models](artifacts/clustering.joblib) |
 | Model comparison | [Selection](results/selection_results.csv), [metrics](results/metrics.csv), [predictions](results/predictions.csv), [per-category scores](results/per_category.csv), [confusion counts](results/confusion.csv), [mistakes](results/test_mistakes.csv) |
 | Confidence and uncertainty | [Calibration and review](results/calibration.csv), [paired bootstrap](results/bootstrap.csv), [1,000 resamples](results/bootstrap_samples.csv) |
 | Groups | [Assignments](results/clusters.csv), [quality](results/clustering_results.csv), [shuffled MI](results/clustering_shuffles.csv), [default](results/grouping_default.json) |
@@ -127,43 +127,43 @@ and `OPENAI_MODEL`. Both providers use `LLM_TIMEOUT_SECONDS`. Keep secrets out
 of Git, chat and recordings. **Ask agent** sends the question and relevant tool
 results to the configured provider. Use the course dataset and sample questions.
 
-The [prompt](prompts/analysis_agent.txt), project settings and [tool schemas](tools.py)
-start each question. The [controller](agent.py) allows 16 model replies, 12 tool
-requests and two correction attempts. The [API adapter](llm_client.py) links each
+The [prompt](prompts/analysis_agent.txt), project settings and [tool schemas](banking77/analysis/tools.py)
+start each question. The [controller](banking77/analysis/agent.py) allows 16 model replies, 12 tool
+requests and two correction attempts. The [API adapter](banking77/analysis/llm_client.py) links each
 result to its call ID. Expand **Tool calls and results** or download the trace.
 The app stores interactive traces locally in `results/runtime_traces.jsonl`.
 
 ## Evaluate the agent and finish the report
 
-1. Check the [12 questions and reference answers](agent_tests.json) offline
-   with `python evaluate_agent.py`. Four questions run three times each. The
+1. Check the [12 questions and reference answers](submission/agent_tests.json) offline
+   with `python -m scripts.evaluate_agent`. Four questions run three times each. The
    others run once. If statistics change, regenerate and review the references
-   with `python evaluate_agent.py --write-plan`.
-2. When ready to contact the API, run `python evaluate_agent.py --live --delay 20`.
-   The [runner](evaluate_agent.py) prints a directory under `work/agent_evaluation/`.
+   with `python -m scripts.evaluate_agent --write-plan`.
+2. When ready to contact the API, run `python -m scripts.evaluate_agent --live --delay 20`.
+   The [runner](scripts/evaluate_agent.py) prints a directory under `work/agent_evaluation/`.
    Save that path as `$run` in PowerShell. A question can use several requests.
    HTTP 429 pauses the run and records the interruption in `quota_interruptions.jsonl`.
-   After the quota resets, use `python evaluate_agent.py --resume $run --delay 20`
+   After the quota resets, use `python -m scripts.evaluate_agent --resume $run --delay 20`
    with the same settings.
 3. Review all 20 traces against the pass conditions. In `agent_results.csv`,
    replace each `pending_review` with `pass` or `fail` in `pass_fail`. Preserve
    recorded failures and explain every failure in `review_notes`. Keep all other
    cells unchanged. Compare repeated answers and inspect unsupported claims.
-4. Use the [worked request in the demo script](demo_script.md) for the manual
+4. Use the worked request in `submission/demo_script.md` for the manual
    comparison. Time yourself from opening **Compare models** through selecting
    **Route classifier** and **Selection**, finding the largest off-diagonal
    confusion count and filtering the predictions CSV for the matching texts.
    Verify the pair, count and examples against the reference. In the agent trace,
    check that the metrics result guides the example lookup.
 5. Validate the reviewed rows and regenerate the report with the
-   [offline report builder](build_report.py). Use the actual directory and
+   offline report builder (`scripts/build_report.py`). Use the actual directory and
    measured time in seconds.
 
 ```powershell
 $run = Read-Host 'Evaluation directory printed by the runner'
-python evaluate_agent.py --check-results $run
+python -m scripts.evaluate_agent --check-results $run
 $seconds = Read-Host 'Seconds for the verified manual comparison'
-python build_report.py --evaluation $run --manual-seconds $seconds
+python -m scripts.build_report --evaluation $run --manual-seconds $seconds
 ```
 
 Before submission, inspect the reviewed evidence for sensitive data. Copy

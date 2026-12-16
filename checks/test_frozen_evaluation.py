@@ -6,12 +6,12 @@ import numpy as np
 import pandas as pd
 from threadpoolctl import threadpool_limits
 
-from common import ROOT, digest, read_json
+from banking77.common import ROOT, digest, read_json
 import train_evaluate
 
 
 def test_changing_official_test_labels_preserves_fitted_models_and_development_results(tmp_path, monkeypatch):
-    config = read_json(ROOT / "config.json")
+    config = read_json(ROOT / "config/config.json")
     labels = config["category_order"]
     development = pd.read_csv(ROOT / "data/development.csv")
     official = pd.read_csv(ROOT / "data/official_test.csv")
@@ -35,13 +35,14 @@ def test_changing_official_test_labels_preserves_fitted_models_and_development_r
         for run_root, test_rows in zip(run_roots, [test_labels, changed]):
             run_root.mkdir()
             (run_root / "banking_data").mkdir()
-            for name in ("config.json", "intents.json", "banking_data/train.csv"):
+            (run_root / "config").mkdir()
+            for name in ("config/config.json", "config/intents.json", "banking_data/train.csv"):
                 shutil.copyfile(ROOT / name, run_root / name)
             test_rows.to_csv(run_root / "banking_data/test.csv", index=False, lineterminator="\n")
             train_evaluate.train(run_root)
 
     first, second = run_roots
-    assert read_json(first / "config.json") == read_json(second / "config.json")
+    assert read_json(first / "config/config.json") == read_json(second / "config/config.json")
     for artifact in ("classifiers.joblib", "clustering.joblib", "pca.joblib", "development_embeddings.npy"):
         assert digest(first / "artifacts" / artifact) == digest(second / "artifacts" / artifact)
     assert read_json(first / "artifacts/freeze_manifest.json") == read_json(second / "artifacts/freeze_manifest.json")

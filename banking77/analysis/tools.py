@@ -7,10 +7,10 @@ from pathlib import Path
 import pandas as pd
 from jsonschema import Draft202012Validator
 
-from app_data import category_counts, representatives
-from common import ROOT, clean, read_json
-from data import DEVELOPMENT_SPLITS, load_intents
-from models import Router
+from banking77.app_data import category_counts, representatives
+from banking77.common import ROOT, clean, read_json
+from banking77.data import DEVELOPMENT_SPLITS, load_intents
+from banking77.models import Router
 
 GROUP_FILTERS = ("method", "k", "cluster_id")
 SOURCE_COLUMNS = ["source_id", "text", "source_file", "source_csv_line"]
@@ -34,9 +34,9 @@ def choice_schema(values, kind="string"):
 class AnalysisTools:
     def __init__(self, root=ROOT):
         self.root = Path(root)
-        self.config = read_json(self.root / "config.json")
+        self.config = read_json(self.root / "config/config.json")
         self.categories = self.config["category_order"]
-        self.names = load_intents(self.root / "intents.json")["label_to_display"]
+        self.names = load_intents(self.root / "config/intents.json")["label_to_display"]
         self.model_ids = self.config["model_ids"]
         self.clustering = self.config["clustering"]
         self.settings = {
@@ -266,7 +266,7 @@ class AnalysisTools:
         except FileNotFoundError:
             message = "A required saved project file is missing."
             if name == "predict_enquiry" and self.config["chosen_method"] == "encoder":
-                message += " Run python download_models.py to install the pinned encoder if its files are missing."
+                message += " Run python -m scripts.download_models to install the pinned encoder if its files are missing."
             return {"ok": False, "error": {"code": "RESULT_UNAVAILABLE", "message": message}, **context}
         except (OSError, ValueError, KeyError, RuntimeError, ImportError):
             return {"ok": False, "error": {"code": "RESULT_UNAVAILABLE",

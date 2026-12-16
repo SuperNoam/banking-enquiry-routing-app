@@ -15,10 +15,10 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from threadpoolctl import threadpool_limits
 
-from clustering import fit_groups
-from common import ROOT, digest, read_json, save_csv, write_json
-from data import DEVELOPMENT_SPLITS, prepare_development, prepare_test
-from models import (MODEL_NAMES, choose_review_rule, encode, fit_temperature, losses, probabilities,
+from banking77.clustering import fit_groups
+from banking77.common import ROOT, digest, read_json, save_csv, write_json
+from banking77.data import DEVELOPMENT_SPLITS, prepare_development, prepare_test
+from banking77.models import (MODEL_NAMES, choose_review_rule, encode, fit_temperature, losses, probabilities,
                     reliability_bins, review_outcome, score_probabilities)
 
 
@@ -99,12 +99,12 @@ def evaluate(root, df, features, bundle, cfg):
 
 
 def train(root=ROOT, config_path=None):
-    cfg_path = config_path or root / "config.json"
+    cfg_path = config_path or root / "config/config.json"
     cfg = read_json(cfg_path)
     (root / "artifacts").mkdir(exist_ok=True)
     (root / "results").mkdir(exist_ok=True)
     dev, audit = prepare_development(root)
-    labels = read_json(root / "intents.json")["category_order"]
+    labels = read_json(root / "config/intents.json")["category_order"]
     cfg["category_order"] = labels
     fit = dev[dev.split.eq("fit")]
     selection = dev[dev.split.eq("selection")]
@@ -159,7 +159,7 @@ def train(root=ROOT, config_path=None):
     cfg["clustering"]["default"] = fit_groups(root, efit, fit, yfit, cfg["clustering"])
     write_json(cfg_path, cfg)
     freeze = {"config_sha256": digest(cfg_path), "models_sha256": digest(root / "artifacts/classifiers.joblib"),
-              "pca_sha256": digest(root / "artifacts/pca.joblib"), "intents_sha256": digest(root / "intents.json"),
+              "pca_sha256": digest(root / "artifacts/pca.joblib"), "intents_sha256": digest(root / "config/intents.json"),
               "training_sha256": audit["training_file_sha256"], "test_read": False,
               "fit_source_ids": fit.source_id.tolist(), "selection_source_ids": selection.source_id.tolist(),
               "calibration_source_ids": cal.source_id.tolist(), "calibration_threshold_trials": trials}
@@ -199,7 +199,7 @@ def train(root=ROOT, config_path=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default="config.json")
+    parser.add_argument("--config", default="config/config.json")
     args = parser.parse_args()
     with threadpool_limits(limits=2):
         train(ROOT, ROOT / args.config)

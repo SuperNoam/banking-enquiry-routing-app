@@ -13,7 +13,7 @@ import httpx
 from dotenv import dotenv_values
 from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError, OpenAI
 
-from common import ROOT
+from banking77.common import ROOT
 
 DEFAULT_MODEL = "gpt-6-luna"
 GEMINI_DEFAULT_MODEL = "gemini-4-hydrogen"

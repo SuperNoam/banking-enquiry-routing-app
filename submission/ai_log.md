@@ -16,7 +16,7 @@ commands and tool output observed in that chat. The live evaluation is pending.
 - **Executed verification** All five staged hashes matched the freeze manifest.
   The nine statistics checks passed on Windows. An additional writer check
   confirmed that generated JSON and CSV use LF endings.
-- **Code** [`.gitattributes`](.gitattributes), [`common.py`](common.py), checkpoint 1 commit `8d1ff19`.
+- **Code** [`.gitattributes`](../.gitattributes), [`common.py`](../banking77/common.py), checkpoint 1 commit `8d1ff19`.
 
 ## Design 2 — Confirm the category-frequency baseline
 
@@ -31,8 +31,8 @@ commands and tool output observed in that chat. The live evaluation is pending.
 - **Executed verification** Counted 126 of 1,117 fit rows in the largest category,
   checked the saved frequency vector and all baseline predictions against those
   counts, and reproduced the 40/480 official-test accuracy.
-- **Code and evidence** [`train_evaluate.py`](train_evaluate.py), [`results/metrics.csv`](results/metrics.csv),
-  [`results/confusion.csv`](results/confusion.csv).
+- **Code and evidence** [`train_evaluate.py`](../train_evaluate.py), [`results/metrics.csv`](../results/metrics.csv),
+  [`results/confusion.csv`](../results/confusion.csv).
 
 ## Implementation 1 — Build the five screens
 
@@ -44,7 +44,7 @@ commands and tool output observed in that chat. The live evaluation is pending.
 - **Executed verification** Checkpoint 2 passed 45 pytest checks. The browser
   exported 240 selection messages and a real route with 12 probabilities. The
   downloaded files were read back and matched to the source data and result.
-- **Code** [`app.py`](app.py), [`app_data.py`](app_data.py), [`checks/test_app.py`](checks/test_app.py),
+- **Code** [`app.py`](../app.py), [`app_data.py`](../banking77/app_data.py), [`checks/test_app.py`](../checks/test_app.py),
   checkpoint 2 commit `694f70b`.
 
 ## Implementation 2 — Connect the API tools and evaluation runner
@@ -61,8 +61,8 @@ commands and tool output observed in that chat. The live evaluation is pending.
   selection partition to the UI. The offline evaluation check verified 12
   questions and 20 planned runs. The dependent mistake lookup returned two
   matching source rows and the saved run ID.
-- **Code** [`tools.py`](tools.py), [`agent.py`](agent.py), [`llm_client.py`](llm_client.py),
-  [`evaluate_agent.py`](evaluate_agent.py), checkpoint 3 commit `1f8a352`.
+- **Code** [`tools.py`](../banking77/analysis/tools.py), [`agent.py`](../banking77/analysis/agent.py), [`llm_client.py`](../banking77/analysis/llm_client.py),
+  [`evaluate_agent.py`](../scripts/evaluate_agent.py), checkpoint 3 commit `1f8a352`.
 
 ## Implementation 3 — Run the agent against Gemini
 
@@ -77,8 +77,8 @@ commands and tool output observed in that chat. The live evaluation is pending.
 - **Executed verification** All 88 local checks passed. A mocked Gemini
   exchange returned the two saved source rows through dependent tool calls.
   A second mock paused during evaluation and resumed to produce all 20 rows.
-- **Code** [`llm_client.py`](llm_client.py), [`evaluate_agent.py`](evaluate_agent.py),
-  [`checks/test_agent.py`](checks/test_agent.py).
+- **Code** [`llm_client.py`](../banking77/analysis/llm_client.py), [`evaluate_agent.py`](../scripts/evaluate_agent.py),
+  [`checks/test_agent.py`](../checks/test_agent.py).
 
 ## Checking and debugging 1 — Correct an early commit-readiness assessment
 
@@ -92,7 +92,7 @@ commands and tool output observed in that chat. The live evaluation is pending.
 - **Executed verification** `git check-attr` showed LF rules for the hashed text
   files. The nine tests and a separate JSON/CSV byte check passed. Staged blobs
   were hashed before the user committed.
-- **Code** [`.gitattributes`](.gitattributes), [`common.py`](common.py), checkpoint 1 commit `8d1ff19`.
+- **Code** [`.gitattributes`](../.gitattributes), [`common.py`](../banking77/common.py), checkpoint 1 commit `8d1ff19`.
 
 ## Checking and debugging 2 — Correct the shuffle chart
 
@@ -107,4 +107,4 @@ commands and tool output observed in that chat. The live evaluation is pending.
   labelled observed-MI line and axes. The regression check verifies that the
   plotted counts sum to 100 for each of the six method/count settings. All 45
   checks passed at the end of checkpoint 2.
-- **Code** [`app.py`](app.py), [`checks/test_app.py`](checks/test_app.py), checkpoint 2 commit `694f70b`.
+- **Code** [`app.py`](../app.py), [`checks/test_app.py`](../checks/test_app.py), checkpoint 2 commit `694f70b`.

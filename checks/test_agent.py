@@ -11,17 +11,17 @@ import pytest
 from jsonschema import Draft202012Validator
 from streamlit.testing.v1 import AppTest
 
-import agent as controller
-import evaluate_agent as evaluation
-import llm_client
-import tools as agent_tools
-from agent import AnalysisAgent
-from common import ROOT, read_json
-from evaluate_agent import (PLAN_PATH, RESULTS_NAME, TRACE_NAME, build_plan, check_results,
+from banking77.analysis import agent as controller
+from scripts import evaluate_agent as evaluation
+from banking77.analysis import llm_client
+from banking77.analysis import tools as agent_tools
+from banking77.analysis.agent import AnalysisAgent
+from banking77.common import ROOT, read_json
+from scripts.evaluate_agent import (PLAN_PATH, RESULTS_NAME, TRACE_NAME, build_plan, check_results,
                             execution_plan, mistake_reference, run_evaluation)
-from llm_client import (APISettings, DEFAULT_MODEL, GEMINI_BASE_URL, GEMINI_DEFAULT_MODEL, GeminiClient,
+from banking77.analysis.llm_client import (APISettings, DEFAULT_MODEL, GEMINI_BASE_URL, GEMINI_DEFAULT_MODEL, GeminiClient,
                         LLMError, ModelReply, OpenAIClient, load_api_settings)
-from tools import AnalysisTools, ToolError
+from banking77.analysis.tools import AnalysisTools, ToolError
 
 
 class ScriptedClient:
@@ -525,7 +525,7 @@ def test_live_evaluation_resumes_same_plan_after_quota_pause(monkeypatch, tmp_pa
     monkeypatch.setattr(evaluation, "load_api_settings", lambda: settings)
     monkeypatch.setattr(evaluation, "create_client", mock_client)
     monkeypatch.setattr(evaluation, "OUTPUT_ROOT", tmp_path)
-    monkeypatch.setattr("sys.argv", ["evaluate_agent.py", "--live"])
+    monkeypatch.setattr("sys.argv", ["scripts/evaluate_agent.py", "--live"])
     assert evaluation.main() == 2
     directory, = tmp_path.iterdir()
     trace_path = directory / TRACE_NAME
@@ -534,7 +534,7 @@ def test_live_evaluation_resumes_same_plan_after_quota_pause(monkeypatch, tmp_pa
     assert interrupted["repetition"] == 2 and interrupted["error"]["code"] == "API_RATE_LIMIT"
     assert "fixture-key" not in (directory / evaluation.RUN_SETTINGS_NAME).read_text(encoding="utf-8")
 
-    monkeypatch.setattr("sys.argv", ["evaluate_agent.py", "--resume", str(directory), "--delay", "2"])
+    monkeypatch.setattr("sys.argv", ["scripts/evaluate_agent.py", "--resume", str(directory), "--delay", "2"])
     with pytest.raises(ValueError, match="original evaluation plan"):
         other = ScriptedClient()
         run_evaluation(read_json(PLAN_PATH), AnalysisAgent(other), directory, provider="gemini", resume=True)

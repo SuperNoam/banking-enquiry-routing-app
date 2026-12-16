@@ -12,9 +12,9 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.mixture import GaussianMixture
 from streamlit.testing.v1 import AppTest
 
-from app_data import csv_bytes, representatives, route_export, threshold_table
-from common import ROOT, digest, read_json
-from models import Router
+from banking77.app_data import csv_bytes, representatives, route_export, threshold_table
+from banking77.common import ROOT, digest, read_json
+from banking77.models import Router
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +73,7 @@ def test_data_filter_and_download_agree(app, downloads, split):
 @pytest.mark.parametrize("method", ["frequency", "tfidf", "encoder", "route"])
 @pytest.mark.parametrize("split", ["fit", "selection", "calibration", "test"])
 def test_model_subset_scores_and_exports(app, downloads, method, split):
-    cfg = read_json(ROOT / "config.json")
+    cfg = read_json(ROOT / "config/config.json")
     app.sidebar.radio(key="screen").set_value("Compare models").run()
     app.selectbox(key="compare_model").set_value(method)
     app.selectbox(key="compare_split").set_value(split).run()
@@ -153,7 +153,7 @@ def test_review_all_and_undefined_error():
 
 
 def test_csv_preserves_enquiry_text_and_probability_fields():
-    cfg = read_json(ROOT / "config.json")
+    cfg = read_json(ROOT / "config/config.json")
     labels = cfg["category_order"]
     result = {"text": 'My card, "please"\nWhere is it? café', "subset": "new_enquiry",
               "model_id": cfg["route_model_id"], "run_id": cfg["run_id"],
@@ -175,7 +175,7 @@ def test_csv_preserves_enquiry_text_and_probability_fields():
 @pytest.mark.skipif(not (ROOT / "artifacts/encoder/model.safetensors").exists(),
                     reason="Download the pinned MiniLM encoder to run inference checks")
 def test_real_routing_and_invalid_input_clears_previous_result(app, downloads):
-    hashes = {name: digest(ROOT / name) for name in ["config.json", "artifacts/classifiers.joblib"]}
+    hashes = {name: digest(ROOT / name) for name in ["config/config.json", "artifacts/classifiers.joblib"]}
     app.sidebar.radio(key="screen").set_value("Route an enquiry").run()
     app.text_area(key="route_text").set_value("My card has not arrived")
     app.button[0].click().run(timeout=60)
@@ -199,18 +199,18 @@ def test_real_routing_and_invalid_input_clears_previous_result(app, downloads):
 
 def test_missing_encoder_is_visible(app, monkeypatch):
     def unavailable(self, text):
-        raise FileNotFoundError("MiniLM is missing. Run: python download_models.py")
+        raise FileNotFoundError("MiniLM is missing. Run: python -m scripts.download_models")
 
     monkeypatch.setattr(Router, "predict", unavailable)
     app.sidebar.radio(key="screen").set_value("Route an enquiry").run()
     app.text_area(key="route_text").set_value("Where is my card?")
     app.button[0].click().run()
     assert not app.exception
-    assert "download_models.py" in app.error[0].value
+    assert "scripts.download_models" in app.error[0].value
 
 
 def test_agent_screen_without_api_key(app, monkeypatch, tmp_path):
-    import llm_client
+    from banking77.analysis import llm_client
 
     load_settings = llm_client.load_api_settings
     for key in ("LLM_PROVIDER", "OPENAI_API_KEY", "GEMINI_API_KEY", "GEMINI_MODEL", "LLM_TIMEOUT_SECONDS"):
