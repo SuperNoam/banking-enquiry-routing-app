@@ -12,13 +12,15 @@ from jsonschema import Draft202012Validator
 from streamlit.testing.v1 import AppTest
 
 import agent as controller
+import evaluate_agent as evaluation
 import llm_client
 import tools as agent_tools
 from agent import AnalysisAgent
 from common import ROOT, read_json
 from evaluate_agent import (PLAN_PATH, RESULTS_NAME, TRACE_NAME, build_plan, check_results,
                             execution_plan, mistake_reference, run_evaluation)
-from llm_client import APISettings, DEFAULT_MODEL, LLMError, ModelReply, OpenAIClient, load_api_settings
+from llm_client import (APISettings, DEFAULT_MODEL, GEMINI_BASE_URL, GEMINI_DEFAULT_MODEL, GeminiClient,
+                        LLMError, ModelReply, OpenAIClient, load_api_settings)
 from tools import AnalysisTools, ToolError
 
 
@@ -310,29 +312,90 @@ def test_openai_adapter_sends_linked_tool_result_with_mock_transport(tools):
     assert trace["usage"]["total_tokens"] == 34 and "fixture-key" not in json.dumps(trace)
 
 
-def test_provider_errors_omit_provider_body_and_do_not_retry():
+@pytest.mark.parametrize("adapter", [OpenAIClient, GeminiClient])
+def test_provider_errors_omit_provider_body_and_do_not_retry(adapter):
     requests = []
 
     def respond(request):
         requests.append(request)
-        return httpx.Response(401, json={"error": {"message": "private fixture-key details"}})
+        return httpx.Response(429, json={"error": {"message": "private fixture-key details"}})
 
     settings = APISettings("mock-api-model", "https://example.invalid/v1", 2, "fixture-key")
-    with OpenAIClient(settings, http_client=httpx.Client(transport=httpx.MockTransport(respond))) as client:
+    with adapter(settings, http_client=httpx.Client(transport=httpx.MockTransport(respond))) as client:
         with pytest.raises(LLMError) as caught:
             client.complete([{"role": "user", "content": "Fixture"}], [])
-    assert caught.value.code == "API_STATUS"
+    assert caught.value.code == "API_RATE_LIMIT"
+    assert "quota limit" in str(caught.value)
     assert "fixture-key" not in str(caught.value) and len(requests) == 1
 
 
+def test_gemini_adapter_replays_signed_calls_with_real_dependent_tool_results(tools):
+    test = next(case for case in read_json(PLAN_PATH)["cases"] if case["id"] == "model-03")
+    reference = test["reference"]
+    pair = reference["valid_pairs"][0]
+    first = {"role": "model", "parts": [{
+        "functionCall": {"id": "metrics-1", "name": "get_metrics",
+                         "args": {"model_id": reference["model_id"], "split": reference["split"]}},
+        "thoughtSignature": "c2lnbmF0dXJlLTE=",
+    }]}
+    second = {"role": "model", "parts": [{
+        "functionCall": {"name": "find_examples", "args": {"split": reference["split"], "limit": 3,
+                         "filters": {key: pair[key] for key in ("model_id", "true_intent", "predicted_intent")}}},
+        "thoughtSignature": "c2lnbmF0dXJlLTI=",
+    }]}
+    final = {"role": "model", "parts": [{"thought": True, "text": "Mock private summary."},
+                                       {"text": "There are two matching examples."}]}
+    payloads = []
+
+    def respond(request):
+        assert str(request.url) == f"{GEMINI_BASE_URL}/models/{GEMINI_DEFAULT_MODEL}:generateContent"
+        assert request.headers["x-goog-api-key"] == "fixture-key"
+        payloads.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "candidates": [{"content": (first, second, final)[len(payloads) - 1], "finishReason": "STOP"}],
+            "modelVersion": "gemini-fixture-version",
+            "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 3,
+                              "thoughtsTokenCount": 2, "totalTokenCount": 15},
+        })
+
+    settings = APISettings(GEMINI_DEFAULT_MODEL, GEMINI_BASE_URL, 2, "fixture-key", provider="gemini")
+    with GeminiClient(settings, http_client=httpx.Client(transport=httpx.MockTransport(respond))) as client:
+        trace = AnalysisAgent(client, tools).answer(test["question"], trace_path=None)
+
+    initial, after_metrics, after_examples = payloads
+    assert len(initial["systemInstruction"]["parts"]) == 2
+    assert initial["contents"] == [{"role": "user", "parts": [{"text": test["question"]}]}]
+    assert initial["toolConfig"]["functionCallingConfig"]["mode"] == "AUTO"
+    declarations = initial["tools"][0]["functionDeclarations"]
+    assert {item["name"]: item["parametersJsonSchema"] for item in declarations} == {
+        item["name"]: item["parameters"] for item in tools.definitions
+    }
+    assert after_metrics["contents"][1] == first
+    metrics = after_metrics["contents"][2]["parts"][0]["functionResponse"]
+    assert metrics["id"] == "metrics-1" and metrics["name"] == "get_metrics"
+    assert metrics["response"]["data"]["run_id"] == reference["run_id"]
+    assert after_examples["contents"][:3] == after_metrics["contents"]
+    assert after_examples["contents"][3] == second
+    examples = after_examples["contents"][4]["parts"][0]["functionResponse"]
+    assert examples["name"] == "find_examples" and "id" not in examples
+    assert examples["response"]["data"]["match_count"] == reference["largest_mistake_count"]
+    assert trace["evidence"]["source_ids"] == [row["source_id"] for row in pair["sample_examples"]]
+    assert trace["answer"] == "There are two matching examples." and trace["error"] is None
+    assert trace["model_replies"][0]["model"] == "gemini-fixture-version"
+    assert trace["usage"] == {"prompt_tokens": 30, "completion_tokens": 15, "total_tokens": 45}
+    assert "fixture-key" not in json.dumps(trace)
+
+
 def test_api_settings_use_local_file_and_hide_key(tmp_path, monkeypatch):
-    for key in ("LLM_PROVIDER", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL", "LLM_TIMEOUT_SECONDS"):
+    for key in ("LLM_PROVIDER", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL",
+                "GEMINI_API_KEY", "GEMINI_MODEL", "LLM_TIMEOUT_SECONDS"):
         monkeypatch.delenv(key, raising=False)
     with pytest.raises(LLMError) as caught:
         load_api_settings(tmp_path)
     assert caught.value.code == "API_KEY_MISSING"
     (tmp_path / ".env").write_text("OPENAI_API_KEY=fixture-key\nOPENAI_MODEL=mock-api-model\n", encoding="utf-8")
     settings = load_api_settings(tmp_path)
+    assert settings.provider == "openai"
     assert settings.model == "mock-api-model" and "fixture-key" not in repr(settings)
     monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "NaN")
     with pytest.raises(LLMError) as caught:
@@ -340,8 +403,40 @@ def test_api_settings_use_local_file_and_hide_key(tmp_path, monkeypatch):
     assert caught.value.code == "INVALID_SETTINGS"
 
 
+def test_gemini_key_alone_uses_the_sample_provider(tmp_path, monkeypatch):
+    for key in ("LLM_PROVIDER", "OPENAI_API_KEY", "GEMINI_MODEL", "LLM_TIMEOUT_SECONDS"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "fixture-key")
+    settings = load_api_settings(tmp_path)
+    assert settings.provider == "gemini" and settings.base_url == GEMINI_BASE_URL
+    monkeypatch.setenv("OPENAI_API_KEY", "other-fixture-key")
+    assert load_api_settings(tmp_path).provider == "gemini"
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    assert load_api_settings(tmp_path).provider == "openai"
+
+
+def test_gemini_settings_require_own_key_and_use_default_model(tmp_path, monkeypatch):
+    for key in ("LLM_PROVIDER", "GEMINI_API_KEY", "GEMINI_MODEL", "LLM_TIMEOUT_SECONDS"):
+        monkeypatch.delenv(key, raising=False)
+    path = tmp_path / ".env"
+    other_provider = "OPENAI_API_KEY=other-fixture-key\nOPENAI_BASE_URL=https://example.invalid/v1\n"
+    path.write_text("LLM_PROVIDER=gemini\n" + other_provider, encoding="utf-8")
+    with pytest.raises(LLMError, match="GEMINI_API_KEY") as caught:
+        load_api_settings(tmp_path)
+    assert caught.value.code == "API_KEY_MISSING"
+    path.write_text("LLM_PROVIDER=gemini\nGEMINI_API_KEY=fixture-key\n" + other_provider, encoding="utf-8")
+    settings = load_api_settings(tmp_path)
+    assert settings == APISettings(GEMINI_DEFAULT_MODEL, GEMINI_BASE_URL, 90, "fixture-key", provider="gemini")
+    assert "fixture-key" not in repr(settings)
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    assert load_api_settings(tmp_path).model == "gemini-3.5-flash-lite"
+    monkeypatch.setenv("GEMINI_MODEL", "../other-endpoint")
+    with pytest.raises(LLMError, match="GEMINI_MODEL"):
+        load_api_settings(tmp_path)
+
+
 def test_streamlit_ask_button_runs_only_on_submit_and_shows_trace(monkeypatch, tmp_path, tools):
-    settings = APISettings("mock-api-model", "https://example.invalid/v1", 2, "fixture-key")
+    settings = APISettings(GEMINI_DEFAULT_MODEL, GEMINI_BASE_URL, 2, "fixture-key", provider="gemini")
     monkeypatch.setattr(llm_client, "load_api_settings", lambda: settings)
     client = ScriptedClient(request_tool("get_data_summary", {"split": "selection"}),
                             final_reply("Scripted result with 240 messages."))
@@ -356,7 +451,7 @@ def test_streamlit_ask_button_runs_only_on_submit_and_shows_trace(monkeypatch, t
         def __exit__(self, *args):
             pass
 
-    monkeypatch.setattr(llm_client, "OpenAIClient", ClientContext)
+    monkeypatch.setattr(llm_client, "GeminiClient", ClientContext)
     path = tmp_path / "offline_fixture.jsonl"
     answer = AnalysisAgent.answer
     monkeypatch.setattr(AnalysisAgent, "answer", lambda self, question: answer(self, question, trace_path=path))
@@ -392,7 +487,7 @@ def test_evaluation_saves_all_executions_and_leaves_semantic_grading_pending(too
     replies = [final_reply("Offline fixture, not an evaluated answer.") for _ in range(20)]
     client = ScriptedClient(*replies)
     directory = tmp_path / "offline_fixture"
-    run_evaluation(plan, AnalysisAgent(client, tools), directory)
+    assert run_evaluation(plan, AnalysisAgent(client, tools), directory, provider="fixture")
     with (directory / RESULTS_NAME).open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == len(client.histories) == 20
@@ -410,3 +505,44 @@ def test_evaluation_saves_all_executions_and_leaves_semantic_grading_pending(too
         writer.writeheader()
         writer.writerows(rows)
     assert check_results(directory) is True
+
+
+def test_live_evaluation_resumes_same_plan_after_quota_pause(monkeypatch, tmp_path):
+    settings = APISettings(GEMINI_DEFAULT_MODEL, GEMINI_BASE_URL, 2, "fixture-key", provider="gemini")
+    mock_requests = []
+
+    def respond(request):
+        mock_requests.append(request)
+        if len(mock_requests) == 2:
+            return httpx.Response(429, json={"error": {"message": "private fixture-key details"}})
+        return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
+            "content": {"role": "model", "parts": [{"text": "Unreviewed response fixture."}]}}]})
+
+    def mock_client(supplied):
+        assert supplied == settings
+        return GeminiClient(supplied, http_client=httpx.Client(transport=httpx.MockTransport(respond)))
+
+    monkeypatch.setattr(evaluation, "load_api_settings", lambda: settings)
+    monkeypatch.setattr(evaluation, "create_client", mock_client)
+    monkeypatch.setattr(evaluation, "OUTPUT_ROOT", tmp_path)
+    monkeypatch.setattr("sys.argv", ["evaluate_agent.py", "--live"])
+    assert evaluation.main() == 2
+    directory, = tmp_path.iterdir()
+    trace_path = directory / TRACE_NAME
+    first, = evaluation.read_traces(trace_path)
+    interrupted, = evaluation.read_traces(directory / evaluation.QUOTA_TRACES_NAME)
+    assert interrupted["repetition"] == 2 and interrupted["error"]["code"] == "API_RATE_LIMIT"
+    assert "fixture-key" not in (directory / evaluation.RUN_SETTINGS_NAME).read_text(encoding="utf-8")
+
+    monkeypatch.setattr("sys.argv", ["evaluate_agent.py", "--resume", str(directory), "--delay", "2"])
+    with pytest.raises(ValueError, match="original evaluation plan"):
+        other = ScriptedClient()
+        run_evaluation(read_json(PLAN_PATH), AnalysisAgent(other), directory, provider="gemini", resume=True)
+    sleeps = []
+    monkeypatch.setattr(evaluation, "sleep", sleeps.append)
+    assert evaluation.main() == 0
+    _, rows, traces = evaluation.load_reviewed_results(directory)
+    assert len(rows) == len(traces) == 20 and len(mock_requests) == 21
+    assert traces[0] == first and traces[1]["repetition"] == 2
+    assert interrupted["execution_id"] not in {row["execution_id"] for row in rows}
+    assert len(sleeps) == 18 and set(sleeps) == {2.0}

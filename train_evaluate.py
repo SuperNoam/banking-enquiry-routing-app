@@ -17,41 +17,40 @@ from threadpoolctl import threadpool_limits
 
 from clustering import fit_groups
 from common import ROOT, digest, read_json, save_csv, write_json
-from models import (choose_review_rule, encode, fit_temperature, losses, probabilities,
+from data import DEVELOPMENT_SPLITS, prepare_development, prepare_test
+from models import (MODEL_NAMES, choose_review_rule, encode, fit_temperature, losses, probabilities,
                     reliability_bins, review_outcome, score_probabilities)
-from preparation import prepare_development, prepare_test
-
-DESCRIPTIONS = {"frequency": "Category-frequency baseline", "tfidf": "TF-IDF classifier",
-                "encoder": "Encoder classifier", "route": "Route classifier"}
 
 
 def evaluate(root, df, features, bundle, cfg):
     labels = cfg["category_order"]
     y = df.category.map({v: i for i, v in enumerate(labels)}).to_numpy()
     split = df.split.iloc[0]
-    directory = root / "results" / (f"development/{split}" if split != "test" else "official_test")
-    directory.mkdir(parents=True, exist_ok=True)
+    # Only development data needs separate files for the agent's restricted tools.
+    directory = root / "results/development" / split
     outputs, metric_rows, per_rows, confusion_rows, calibration_rows = [], [], [], [], []
     raw_logits = {
         "frequency": np.tile(np.log(bundle["frequencies"]), (len(df), 1)),
         "tfidf": bundle["tfidf"].decision_function(bundle["tfidf_vectorizer"].transform(df.text)),
         "encoder": bundle["encoder"].decision_function(features)}
     raw_logits["route"] = raw_logits[cfg["chosen_method"]]
-    for method in ["frequency", "tfidf", "encoder", "route"]:
+    for method, description in MODEL_NAMES.items():
         model_id = cfg["model_ids"][method]
         run_id = f"{cfg['run_id']}:{model_id}:{split}"
         temperature = cfg["temperature"] if method == "route" else 1.0
         p = probabilities(raw_logits[method], temperature)
         scores = score_probabilities(p, y)
         # Report exact stable log-softmax NLL; clipping applies only to generic helper.
-        scores["mean_log_loss"] = float(losses(raw_logits[method], y, temperature).mean())
+        log_losses = losses(raw_logits[method], y, temperature)
+        scores["mean_log_loss"] = float(log_losses.mean())
         bins = reliability_bins(p, y) if method in ["route", cfg["chosen_method"]] else []
         trials = [review_outcome(p, y, t) for t in cfg["thresholds"]] if method == "route" else []
         fixed = review_outcome(p, y, cfg["review_threshold"]) if method == "route" else None
-        data = {"model_id": model_id, "description": DESCRIPTIONS[method], "split": split,
+        data = {"model_id": model_id, "description": description, "split": split,
                 "run_id": run_id, "category_order": labels, **scores,
                 "calibration_bins": bins, "review_trials": trials, "saved_rule_outcome": fixed}
-        write_json(directory / f"{model_id}.json", data)
+        if split in DEVELOPMENT_SPLITS:
+            write_json(directory / f"{model_id}.json", data)
         metric_rows.append({k: v for k, v in data.items()
                             if k in ["model_id", "description", "split", "run_id", "n", "accuracy", "macro_f1", "mean_log_loss"]})
         for label, row in zip(labels, scores["per_category"]):
@@ -77,16 +76,26 @@ def evaluate(root, df, features, bundle, cfg):
         predictions["predicted_intent"] = np.asarray(labels)[p.argmax(axis=1)]
         predictions["confidence"] = p.max(axis=1)
         predictions["correct"] = predictions.true_intent.eq(predictions.predicted_intent)
-        predictions["log_loss"] = losses(raw_logits[method], y, temperature)
-        predictions["status"] = ["automatic route" if method == "route" and cfg["review_threshold"] is not None
-                                  and c >= cfg["review_threshold"] else "needs human review" if method == "route" else "not applicable"
-                                  for c in p.max(axis=1)]
+        predictions["log_loss"] = log_losses
+        predictions["status"] = "not applicable"
+        if method == "route":
+            predictions["status"] = "needs human review"
+            if cfg["review_threshold"] is not None:
+                accepted = predictions.confidence.ge(cfg["review_threshold"])
+                predictions.loc[accepted, "status"] = "automatic route"
         for i, label in enumerate(labels):
             predictions[f"p__{label}"] = p[:, i]
         outputs.append(predictions)
     all_predictions = pd.concat(outputs, ignore_index=True)
-    save_csv(directory / "predictions.csv", all_predictions)
-    return metric_rows, per_rows, confusion_rows, calibration_rows, all_predictions
+    if split in DEVELOPMENT_SPLITS:
+        save_csv(directory / "predictions.csv", all_predictions)
+    return {
+        "metrics": metric_rows,
+        "per_category": per_rows,
+        "confusion": confusion_rows,
+        "calibration": calibration_rows,
+        "predictions": all_predictions,
+    }
 
 
 def train(root=ROOT, config_path=None):
@@ -94,9 +103,9 @@ def train(root=ROOT, config_path=None):
     cfg = read_json(cfg_path)
     (root / "artifacts").mkdir(exist_ok=True)
     (root / "results").mkdir(exist_ok=True)
+    dev, audit = prepare_development(root)
     labels = read_json(root / "intents.json")["category_order"]
     cfg["category_order"] = labels
-    dev, audit = prepare_development(root)
     fit = dev[dev.split.eq("fit")]
     selection = dev[dev.split.eq("selection")]
     cal = dev[dev.split.eq("calibration")]
@@ -114,7 +123,7 @@ def train(root=ROOT, config_path=None):
     xfit = vectorizer.fit_transform(fit.text)
     xselection = vectorizer.transform(selection.text)
     bundle = {"tfidf_vectorizer": vectorizer,
-              "frequencies": np.bincount(yfit, minlength=12) / len(yfit)}
+              "frequencies": np.bincount(yfit, minlength=len(labels)) / len(yfit)}
     selections = []
     for method, xf, xs in [("tfidf", xfit, xselection), ("encoder", efit, eselection)]:
         candidates = []
@@ -155,24 +164,18 @@ def train(root=ROOT, config_path=None):
               "fit_source_ids": fit.source_id.tolist(), "selection_source_ids": selection.source_id.tolist(),
               "calibration_source_ids": cal.source_id.tolist(), "calibration_threshold_trials": trials}
     write_json(root / "artifacts/freeze_manifest.json", freeze)
-    metric_rows, per_rows, confusion_rows, calibration_rows, predictions = [], [], [], [], []
-    for split, df, features in [(s, dev[dev.split.eq(s)], embeddings[dev.split.eq(s)])
-                                for s in ["fit", "selection", "calibration"]]:
-        outputs = evaluate(root, df, features, bundle, cfg)
-        for accumulator, rows in zip([metric_rows, per_rows, confusion_rows, calibration_rows], outputs[:4]):
-            accumulator.extend(rows)
-        predictions.append(outputs[4])
+    evaluations = [evaluate(root, rows, features, bundle, cfg)
+                   for rows, features in [(fit, efit), (selection, eselection), (cal, ecal)]]
     # First read of official test within this pipeline: all decisions already saved.
     test = prepare_test(root)
-    test_embeddings = encode(test.text, root)
-    outputs = evaluate(root, test, test_embeddings, bundle, cfg)
-    for accumulator, rows in zip([metric_rows, per_rows, confusion_rows, calibration_rows], outputs[:4]):
-        accumulator.extend(rows)
-    predictions.append(outputs[4])
-    for name, rows in [("metrics", metric_rows), ("per_category", per_rows), ("confusion", confusion_rows),
-                       ("calibration", calibration_rows), ("predictions", pd.concat(predictions, ignore_index=True))]:
+    test_results = evaluate(root, test, encode(test.text, root), bundle, cfg)
+    evaluations.append(test_results)
+    for name in ("metrics", "per_category", "confusion", "calibration"):
+        rows = [row for result in evaluations for row in result[name]]
         save_csv(root / f"results/{name}.csv", rows)
-    pred_test = outputs[4]
+    predictions = pd.concat([result["predictions"] for result in evaluations], ignore_index=True)
+    save_csv(root / "results/predictions.csv", predictions)
+    pred_test = test_results["predictions"]
     mistakes = pred_test[pred_test.model_id.eq(cfg["route_model_id"]) & ~pred_test.correct].head(10)
     save_csv(root / "results/test_mistakes.csv", mistakes)
     a = pred_test[pred_test.model_id.eq(cfg["model_ids"]["tfidf"])].sort_values("source_id")
@@ -191,7 +194,7 @@ def train(root=ROOT, config_path=None):
     assert digest(cfg_path) == freeze["config_sha256"]
     assert digest(root / "artifacts/classifiers.joblib") == freeze["models_sha256"]
     print("Frozen official test evaluation complete", flush=True)
-    print(pd.DataFrame(metric_rows).query("split == 'test'").to_string(index=False), flush=True)
+    print(pd.DataFrame(test_results["metrics"]).to_string(index=False), flush=True)
 
 
 if __name__ == "__main__":

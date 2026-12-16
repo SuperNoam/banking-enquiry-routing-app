@@ -3,7 +3,6 @@ from itertools import combinations
 
 import joblib
 import numpy as np
-import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
 from sklearn.metrics import adjusted_rand_score
@@ -25,14 +24,14 @@ def entropy_mi(groups, labels, k, n_labels=12):
 
 
 def fit_groups(root, features, fit, y, config):
-    z = PCA(n_components=20, svd_solver="full", random_state=42).fit(features)
+    z = PCA(n_components=config["pca_dimensions"], svd_solver="full", random_state=42).fit(features)
     space = z.transform(features)
     joblib.dump(z, root / "artifacts/pca.joblib")
     assignments, quality, shuffle_rows, fitted = [], [], [], {}
-    for method in ["kmeans", "gmm"]:
-        for k in [6, 12, 18]:
+    for method in config["methods"]:
+        for k in config["counts"]:
             results = {}
-            for seed in [0, 1, 2]:
+            for seed in config["seeds"]:
                 if method == "kmeans":
                     model = KMeans(n_clusters=k, n_init=10, random_state=seed).fit(space)
                     groups = model.labels_
@@ -52,7 +51,7 @@ def fit_groups(root, features, fit, y, config):
                                         "k": k, "seed": seed, "cluster_id": int(group),
                                         "representative_score": float(score), "run_id": run_id})
             aris = {f"ari_{a}_{b}": float(adjusted_rand_score(results[a], results[b]))
-                    for a, b in combinations([0, 1, 2], 2)}
+                    for a, b in combinations(config["seeds"], 2)}
             entropy, mi = entropy_mi(results[0], y, k)
             rng = np.random.default_rng(42)
             shuffled = [entropy_mi(results[0], rng.permutation(y), k)[1] for _ in range(100)]

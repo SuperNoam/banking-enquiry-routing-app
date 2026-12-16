@@ -9,9 +9,9 @@ from jsonschema import Draft202012Validator
 
 from app_data import category_counts, representatives
 from common import ROOT, clean, read_json
+from data import DEVELOPMENT_SPLITS, load_intents
 from models import Router
 
-DEVELOPMENT_SPLITS = ("fit", "selection", "calibration")
 GROUP_FILTERS = ("method", "k", "cluster_id")
 SOURCE_COLUMNS = ["source_id", "text", "source_file", "source_csv_line"]
 
@@ -36,8 +36,7 @@ class AnalysisTools:
         self.root = Path(root)
         self.config = read_json(self.root / "config.json")
         self.categories = self.config["category_order"]
-        intents = read_json(self.root / "intents.json")["intents"]
-        self.names = {entry["label"]: entry["display_name"] for entry in intents}
+        self.names = load_intents(self.root / "intents.json")["label_to_display"]
         self.model_ids = self.config["model_ids"]
         self.clustering = self.config["clustering"]
         self.settings = {

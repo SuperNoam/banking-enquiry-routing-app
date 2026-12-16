@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
 import joblib
 import numpy as np
@@ -10,6 +11,13 @@ from scipy.special import log_softmax, softmax
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 
 from common import ROOT, read_json
+
+MODEL_NAMES = {
+    "frequency": "Category-frequency baseline",
+    "tfidf": "TF-IDF classifier",
+    "encoder": "Encoder classifier",
+    "route": "Route classifier",
+}
 
 
 def probabilities(logits, temperature=1.0):
@@ -77,7 +85,7 @@ def choose_review_rule(p, targets):
 @lru_cache(maxsize=2)
 def load_encoder(root_string=str(ROOT)):
     from sentence_transformers import SentenceTransformer
-    root = ROOT.__class__(root_string)
+    root = Path(root_string)
     cfg = read_json(root / "config.json")["encoder"]
     path = root / cfg["path"]
     if not (path / "model.safetensors").exists():

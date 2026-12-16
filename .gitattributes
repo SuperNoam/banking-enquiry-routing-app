@@ -1,7 +1,8 @@
-* text=auto
+* text=auto eol=lf
 *.py text eol=lf
 *.json text eol=lf
 *.jsonl text eol=lf
 *.csv text eol=lf
 *.joblib -text
 *.npy -text
+*.pdf -text

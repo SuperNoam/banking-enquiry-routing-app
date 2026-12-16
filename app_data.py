@@ -1,7 +1,20 @@
-"""Read-only table transformations shared by the interface and its checks."""
+"""Shared labels and read-only table transformations for the app and report."""
 from __future__ import annotations
 
 import pandas as pd
+
+from common import ROOT
+
+METHOD_NAMES = {"kmeans": "K-means", "gmm": "Gaussian mixture"}
+SPLIT_NAMES = {"fit": "Fit", "selection": "Selection", "calibration": "Calibration", "test": "Official test"}
+
+
+def table(path):
+    return pd.read_csv(ROOT / path)
+
+
+def percent(value):
+    return "Undefined" if pd.isna(value) else f"{value:.2%}"
 
 
 def csv_bytes(frame):

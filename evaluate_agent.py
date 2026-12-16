@@ -5,19 +5,25 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
+from time import sleep
 from uuid import uuid4
 
+from filelock import FileLock, Timeout
+
 from agent import AnalysisAgent, append_trace
-from common import ROOT, digest, read_json
-from llm_client import LLMError, OpenAIClient, load_api_settings
+from common import ROOT, digest, read_json, write_json
+from llm_client import LLMError, create_client, load_api_settings
 from tools import AnalysisTools
 
 PLAN_PATH = ROOT / "agent_tests.json"
 OUTPUT_ROOT = ROOT / "work/agent_evaluation"
 TRACE_NAME = "agent_traces.jsonl"
 RESULTS_NAME = "agent_results.csv"
+RUN_SETTINGS_NAME = "run_settings.json"
+QUOTA_TRACES_NAME = "quota_interruptions.jsonl"
 
 
 def case(case_id, group, question, reference, *conditions, repeat=False, requires_evidence=True):
@@ -142,56 +148,124 @@ def summary_row(test, repetition, trace, line_number):
             **trace["usage"], "trace_reference": f"{TRACE_NAME}#{line_number}"}
 
 
-def run_evaluation(plan, agent, directory):
-    directory.mkdir(parents=True, exist_ok=False)
-    print(f"Recording evaluation in {directory}", flush=True)
-    write_plan(directory / PLAN_PATH.name, plan)
-    with (directory / RESULTS_NAME).open("x", encoding="utf-8-sig", newline="") as stream:
-        writer = None
-        for number, (test, repetition) in enumerate(execution_plan(plan), start=1):
-            trace = agent.answer(test["question"], trace_path=None)
-            trace.update({"case_id": test["id"], "repetition": repetition})
-            append_trace(directory / TRACE_NAME, trace)
-            row = summary_row(test, repetition, trace, number)
-            if writer is None:
-                writer = csv.DictWriter(stream, fieldnames=list(row), lineterminator="\n")
-                writer.writeheader()
-            writer.writerow(row)
-            stream.flush()
-            print(f"{number:02d} {test['id']} run {repetition} {row['pass_fail']}", flush=True)
+def run_evaluation(plan, agent, directory, *, provider, resume=False, delay=0):
+    if not resume:
+        directory.mkdir(parents=True, exist_ok=False)
+    run_settings = {"provider": provider, "model": agent.client.model, "prompt_sha256": agent.prompt_sha256}
+    try:
+        with FileLock(directory / ".evaluation.lock", timeout=0):
+            if resume:
+                if (read_json(directory / PLAN_PATH.name) != plan
+                        or read_json(directory / RUN_SETTINGS_NAME) != run_settings):
+                    raise ValueError("Resume with the original evaluation plan, provider, model and prompt.")
+            else:
+                write_plan(directory / PLAN_PATH.name, plan)
+                write_json(directory / RUN_SETTINGS_NAME, run_settings)
+            print(f"Recording evaluation in {directory}", flush=True)
+            return record_executions(plan, agent, directory, delay)
+    except Timeout as error:
+        raise ValueError("An evaluation is already running in that directory.") from error
 
 
-def check_results(directory):
-    plan = read_json(directory / PLAN_PATH.name)
-    with (directory / RESULTS_NAME).open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    with (directory / TRACE_NAME).open(encoding="utf-8") as stream:
-        traces = [json.loads(line) for line in stream]
+def record_executions(plan, agent, directory, delay):
+    trace_path = directory / TRACE_NAME
+    results_path = directory / RESULTS_NAME
     expected = execution_plan(plan)
-    if len(rows) != len(traces) or len(rows) != len(expected):
-        raise ValueError(f"Expected {len(expected)} executions. Found {len(rows)} summaries and {len(traces)} traces.")
-    if len({trace["execution_id"] for trace in traces}) != len(expected):
+    traces = read_traces(trace_path) if trace_path.exists() else []
+    validate_trace_sequence(traces, expected, plan)
+    rows = read_summary_rows(results_path) if results_path.exists() else []
+    validate_summary_rows(rows, traces, expected)
+    if len(rows) < len(traces):
+        # Recover summaries after an interruption between trace and CSV writes.
+        for index in range(len(rows), len(traces)):
+            test, repetition = expected[index]
+            rows.append(summary_row(test, repetition, traces[index], index + 1))
+        save_summary_rows(results_path, rows)
+    for index in range(len(traces), len(expected)):
+        test, repetition = expected[index]
+        if delay and index > len(traces):
+            sleep(delay)
+        trace = agent.answer(test["question"], trace_path=None)
+        trace.update({"case_id": test["id"], "repetition": repetition})
+        if (trace["error"] or {}).get("code") == "API_RATE_LIMIT":
+            append_trace(directory / QUOTA_TRACES_NAME, trace)
+            print(f"API rate or quota limit after {index}/{len(expected)} completed executions. "
+                  f"When capacity is available, resume with --resume \"{directory}\".", flush=True)
+            return False
+        append_trace(trace_path, trace)
+        row = summary_row(test, repetition, trace, index + 1)
+        rows.append(row)
+        save_summary_rows(results_path, rows)
+        print(f"{index + 1:02d} {test['id']} run {repetition} {row['pass_fail']}", flush=True)
+    return True
+
+
+def read_summary_rows(path):
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def save_summary_rows(path, rows):
+    pending = path.with_suffix(".tmp")
+    with pending.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    pending.replace(path)
+
+
+def read_traces(path):
+    with path.open(encoding="utf-8") as stream:
+        return [json.loads(line) for line in stream]
+
+
+def validate_trace_sequence(traces, expected, plan):
+    if len(traces) > len(expected):
+        raise ValueError(f"Expected at most {len(expected)} execution traces.")
+    if len({trace["execution_id"] for trace in traces}) != len(traces):
         raise ValueError("Execution IDs must be unique.")
-    pending = []
-    for line_number, ((test, repetition), row, trace) in enumerate(zip(expected, rows, traces), start=1):
-        expected_row = summary_row(test, repetition, trace, line_number)
+    for line_number, ((test, repetition), trace) in enumerate(zip(expected, traces), start=1):
         if (trace["case_id"], trace["repetition"], trace["question"], trace["configuration_sha256"]) != (
                 test["id"], repetition, test["question"], plan["configuration_sha256"]):
             raise ValueError(f"Trace {line_number} does not match its evaluation case or configuration.")
+
+
+def validate_summary_rows(rows, traces, expected):
+    if len(rows) > len(traces):
+        raise ValueError("The evaluation has summaries without corresponding traces.")
+    for line_number, ((test, repetition), row, trace) in enumerate(zip(expected, rows, traces), start=1):
+        expected_row = summary_row(test, repetition, trace, line_number)
         for key, value in expected_row.items():
             if key not in {"pass_fail", "review_notes"} and row.get(key) != ("" if value is None else str(value)):
                 raise ValueError(f"Summary row {line_number} and its trace disagree for {key}.")
         verdict = row["pass_fail"].strip().lower()
-        if verdict == "pending_review":
-            pending.append(f"{test['id']} run {repetition}")
-        elif verdict not in {"pass", "fail"} or (verdict == "fail" and not row["review_notes"].strip()):
+        if verdict not in {"pending_review", "pass", "fail"} or (verdict == "fail" and not row["review_notes"].strip()):
             raise ValueError(f"Enter pass or fail and explain each failure. Check summary row {line_number}.")
-        elif verdict == "pass" and expected_row["pass_fail"] == "fail":
+        if verdict == "pass" and expected_row["pass_fail"] == "fail":
             raise ValueError(f"The recorded failure in summary row {line_number} cannot be graded pass.")
+        row["pass_fail"] = verdict
+
+
+def load_reviewed_results(directory):
+    """Read a complete evaluation and verify that each summary matches its trace."""
+    plan = read_json(directory / PLAN_PATH.name)
+    rows = read_summary_rows(directory / RESULTS_NAME)
+    traces = read_traces(directory / TRACE_NAME)
+    expected = execution_plan(plan)
+    if len(rows) != len(traces) or len(rows) != len(expected):
+        raise ValueError(f"Expected {len(expected)} executions. Found {len(rows)} summaries and {len(traces)} traces.")
+    validate_trace_sequence(traces, expected, plan)
+    validate_summary_rows(rows, traces, expected)
+    return plan, rows, traces
+
+
+def check_results(directory):
+    _, rows, _ = load_reviewed_results(directory)
+    pending = [f"{row['case_id']} run {row['repetition']}" for row in rows if row["pass_fail"] == "pending_review"]
     if pending:
         print("Pending review: " + ", ".join(pending))
         return False
-    passed = sum(row["pass_fail"].strip().lower() == "pass" for row in rows)
+    passed = sum(row["pass_fail"] == "pass" for row in rows)
     print(f"Reviewed executions: {passed} passed, {len(rows) - passed} failed.")
     return True
 
@@ -201,8 +275,12 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write-plan", action="store_true", help="Regenerate the local evaluation plan and references.")
     mode.add_argument("--live", action="store_true", help="Send the 20 questions to the configured API.")
+    mode.add_argument("--resume", type=Path, metavar="DIRECTORY", help="Resume a paused live evaluation.")
     mode.add_argument("--check-results", type=Path, metavar="DIRECTORY", help="Check completed review rows offline.")
+    parser.add_argument("--delay", type=float, default=0, metavar="SECONDS", help="Pause between live questions.")
     args = parser.parse_args()
+    if not math.isfinite(args.delay) or args.delay < 0 or (args.delay and not (args.live or args.resume)):
+        parser.error("Use --delay with --live or --resume and specify a non-negative number of seconds.")
     try:
         if args.check_results:
             return 0 if check_results(args.check_results) else 1
@@ -213,12 +291,14 @@ def main():
             print(f"Wrote {PLAN_PATH}")
         elif read_json(PLAN_PATH) != plan:
             raise ValueError("Saved references are out of date. Run python evaluate_agent.py --write-plan and review the diff.")
-        elif args.live:
+        elif args.live or args.resume:
             settings = load_api_settings()
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            directory = OUTPUT_ROOT / f"{stamp}_{uuid4().hex[:8]}"
-            with OpenAIClient(settings) as client:
-                run_evaluation(plan, AnalysisAgent(client, tools), directory)
+            directory = args.resume or OUTPUT_ROOT / f"{stamp}_{uuid4().hex[:8]}"
+            with create_client(settings) as client:
+                complete = run_evaluation(plan, AnalysisAgent(client, tools), directory, provider=settings.provider,
+                                          resume=args.resume is not None, delay=args.delay)
+            return 0 if complete else 2
         else:
             print(f"Verified {len(plan['cases'])} questions and {len(execution_plan(plan))} planned executions offline.")
             for test in plan["cases"]:

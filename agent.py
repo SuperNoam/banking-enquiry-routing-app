@@ -85,6 +85,7 @@ class AnalysisAgent:
         self.client = client
         self.tools = tools if tools is not None else AnalysisTools()
         self.prompt = (self.tools.root / PROMPT_PATH).read_text(encoding="utf-8")
+        self.prompt_sha256 = hashlib.sha256(self.prompt.encode("utf-8")).hexdigest()
 
     def answer(self, question, *, trace_path=RUNTIME_TRACES):
         if not isinstance(question, str) or not question.strip() or len(question) > QUESTION_LIMIT:
@@ -105,7 +106,7 @@ class AnalysisAgent:
             "started_at_utc": datetime.now(timezone.utc).isoformat(),
             "question": question,
             "model_requested": self.client.model,
-            "prompt_sha256": hashlib.sha256(self.prompt.encode("utf-8")).hexdigest(),
+            "prompt_sha256": self.prompt_sha256,
             "settings": self.tools.settings,
             "configuration_sha256": digest(self.tools.root / "config.json"),
             "model_replies": [], "calls": [], "answer": None, "error": None,

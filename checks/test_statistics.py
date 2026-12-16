@@ -1,3 +1,4 @@
+import hashlib
 import math
 
 import joblib
@@ -13,15 +14,21 @@ from models import (Router, choose_review_rule, losses, probabilities, reliabili
 
 def test_saved_splits_match_starter_and_keep_groups():
     dev = pd.read_csv(ROOT / "data/development.csv")
-    starter = pd.read_csv(ROOT / "data/processed_splits.csv")
-    a = dev.set_index("source_id").split
-    b = starter[starter.split.ne("test")].set_index("source_id").split
-    assert a.sort_index().equals(b.sort_index())
+    official = pd.read_csv(ROOT / "data/official_test.csv")
+    # Reference from starter commit 58937af, independent of regenerated manifests.
+    columns = ["source_id", "text", "category", "split"]
+    rows = pd.concat([dev, official], ignore_index=True)[columns].sort_values("source_id")
+    canonical = rows.to_csv(index=False, lineterminator="\n").encode("utf-8")
+    assert hashlib.sha256(canonical).hexdigest() == "0afcd2b4ae1cd1b5fd31bb0ff406ea88ee842308f7f12fee3c1231f8c0cc0bba"
     assert dev.groupby("dup_group_id").split.nunique().max() == 1
-    assert pd.crosstab(dev.category, dev.split).shape == (12, 3)
-    assert (pd.crosstab(dev.category, dev.split) > 0).all().all()
-    assert dev.source_id.is_unique
-    assert set(dev.source_id).isdisjoint(pd.read_csv(ROOT / "data/official_test.csv").source_id)
+    counts = pd.crosstab(dev.category, dev.split)
+    assert counts.shape == (12, 3) and (counts > 0).all().all()
+    assert rows.source_id.is_unique
+    freeze = read_json(ROOT / "artifacts/freeze_manifest.json")
+    for split, subset in dev.groupby("split"):
+        assert subset.source_id.tolist() == freeze[f"{split}_source_ids"]
+        partition = pd.read_csv(ROOT / f"data/development/{split}.csv")
+        pd.testing.assert_frame_equal(partition, subset.reset_index(drop=True))
 
 
 def test_all_saved_probabilities_and_order():

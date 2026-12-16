@@ -88,8 +88,15 @@ def test_model_subset_scores_and_exports(app, downloads, method, split):
     assert displayed["Mean log-loss"] == f"{row.mean_log_loss:.6f}"
     predictions = downloads["predictions_download"]
     assert len(predictions) == row.n
-    assert predictions.model_id.eq(row.model_id).all()
-    assert predictions.split.eq(split).all()
+    if split == "test":
+        source = pd.read_csv(ROOT / "data/official_test.csv")
+        assert predictions.source_id.tolist() == source.source_id.tolist()
+        assert predictions.true_intent.tolist() == source.category.tolist()
+    else:
+        saved = pd.read_csv(ROOT / f"results/development/{split}/predictions.csv")
+        expected_predictions = saved[saved.model_id.eq(row.model_id)].reset_index(drop=True)
+        pd.testing.assert_frame_equal(predictions, expected_predictions)
+    assert predictions.model_id.eq(row.model_id).all() and predictions.split.eq(split).all()
     assert downloads["confusion_download"]["count"].sum() == row.n
     mistakes = downloads["mistakes_download"]
     assert len(mistakes) <= 10
@@ -206,8 +213,9 @@ def test_agent_screen_without_api_key(app, monkeypatch, tmp_path):
     import llm_client
 
     load_settings = llm_client.load_api_settings
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    for key in ("LLM_PROVIDER", "OPENAI_API_KEY", "GEMINI_API_KEY", "GEMINI_MODEL", "LLM_TIMEOUT_SECONDS"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(llm_client, "load_api_settings", lambda: load_settings(tmp_path))
     app.sidebar.radio(key="screen").set_value("Ask the analysis agent").run()
     assert app.button[0].disabled
-    assert "OPENAI_API_KEY" in app.info[0].value
+    assert "GEMINI_API_KEY" in app.info[0].value

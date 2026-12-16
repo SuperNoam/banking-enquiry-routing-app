@@ -1,8 +1,7 @@
-"""Verify that official test labels cannot change anything fitted on development data."""
+"""Verify that changing official test labels leaves all development decisions frozen."""
 
 import shutil
 
-import joblib
 import numpy as np
 import pandas as pd
 from threadpoolctl import threadpool_limits
@@ -54,8 +53,9 @@ def test_changing_official_test_labels_preserves_fitted_models_and_development_r
                      "results/clusters.csv", "results/clustering_results.csv", "results/clustering_shuffles.csv"):
         assert digest(first / artifact) == digest(second / artifact)
 
-    before = pd.read_csv(first / "results/official_test/predictions.csv")
-    after = pd.read_csv(second / "results/official_test/predictions.csv")
+    before = pd.read_csv(first / "results/predictions.csv").query("split == 'test'")
+    after = pd.read_csv(second / "results/predictions.csv").query("split == 'test'")
+    assert len(before) == len(official) * len(config["model_ids"])
     assert before.source_id.equals(after.source_id)
     assert before.predicted_intent.equals(after.predicted_intent)
     assert before.true_intent.ne(after.true_intent).all()

@@ -9,22 +9,14 @@ import streamlit as st
 
 import llm_client
 from agent import AnalysisAgent, QUESTION_LIMIT, json_text
-from app_data import (category_counts, csv_bytes, probability_table, representatives,
-                      route_export, threshold_table)
+from app_data import (METHOD_NAMES, SPLIT_NAMES, category_counts, csv_bytes, percent, probability_table,
+                      representatives, route_export, table, threshold_table)
 from common import ROOT, read_json
-from models import Router
+from data import DEVELOPMENT_SPLITS, load_intents
+from models import MODEL_NAMES, Router
 
 TEAL = "#087f8c"
 NAVY = "#243d5a"
-METHOD_NAMES = {"kmeans": "K-means", "gmm": "Gaussian mixture"}
-SPLIT_NAMES = {"fit": "Fit", "selection": "Selection", "calibration": "Calibration",
-               "test": "Official test"}
-MODEL_NAMES = {"frequency": "Category-frequency baseline", "tfidf": "TF-IDF classifier",
-               "encoder": "Encoder classifier", "route": "Route classifier"}
-
-
-def table(path):
-    return pd.read_csv(ROOT / path)
 
 
 def chart(figure):
@@ -40,10 +32,6 @@ def chart(figure):
 def download(label, frame, filename, key):
     st.download_button(label, csv_bytes(frame), file_name=filename,
                        mime="text/csv", key=key, on_click="ignore")
-
-
-def percent(value):
-    return "Undefined" if pd.isna(value) else f"{value:.2%}"
 
 
 def rule_text(cfg):
@@ -72,7 +60,7 @@ def data_overview(cfg, names):
     st.title("Data overview")
     st.caption("Browse the development messages and their original source references.")
     left, right = st.columns(2)
-    split = left.selectbox("Development subset", ["fit", "selection", "calibration"],
+    split = left.selectbox("Development subset", DEVELOPMENT_SPLITS,
                            format_func=SPLIT_NAMES.get, key="data_split")
     category = right.selectbox("Category", ["all", *cfg["category_order"]],
                                format_func=lambda label: "All categories" if label == "all" else names[label],
@@ -258,8 +246,8 @@ def scores_panel(cfg, names, model_id, split, metrics):
                        labels={"x": "Predicted category", "y": "Recorded category", "color": "Messages"})
     figure.update_layout(height=610, xaxis={"tickangle": -40})
     chart(figure)
-    predictions = table(f"results/{'official_test' if split == 'test' else 'development/' + split}/predictions.csv")
-    predictions = predictions[predictions.model_id.eq(model_id)]
+    predictions = table("results/predictions.csv")
+    predictions = predictions[predictions.model_id.eq(model_id) & predictions.split.eq(split)]
     mistakes = predictions[predictions.true_intent.ne(predictions.predicted_intent)].head(10)
     st.subheader("Misclassified enquiries")
     if mistakes.empty:
@@ -277,7 +265,8 @@ def scores_panel(cfg, names, model_id, split, metrics):
 
 def selection_panel(cfg):
     st.subheader("Training and selection")
-    st.dataframe(table("results/selection_results.csv"), hide_index=True, width="stretch")
+    selection = table("results/selection_results.csv")
+    st.dataframe(selection, hide_index=True, width="stretch")
     first, second, third, fourth = st.columns(4)
     first.metric("Chosen method", "Encoder" if cfg["chosen_method"] == "encoder" else "TF-IDF")
     second.metric("Selected C", cfg["selected_C"][cfg["chosen_method"]])
@@ -286,7 +275,7 @@ def selection_panel(cfg):
     st.caption(f"Tie rule · {cfg['selection_ties']}")
     st.caption(f"Temperature optimiser · bounded minimisation of mean calibration loss over log(T) "
                f"in {cfg['temperature_log_bounds']}")
-    download("Download selection results", table("results/selection_results.csv"), "selection_results.csv", "selection_download")
+    download("Download selection results", selection, "selection_results.csv", "selection_download")
 
 
 def confidence_panel(cfg, split, metrics):
@@ -407,7 +396,7 @@ def analysis_agent(_cfg, _names):
             st.error("Enter an analysis question.")
         else:
             try:
-                with st.spinner("Checking the saved results…"), llm_client.OpenAIClient(settings) as client:
+                with st.spinner("Checking the saved results…"), llm_client.create_client(settings) as client:
                     st.session_state.analysis_trace = AnalysisAgent(client).answer(question)
             except OSError:
                 st.error("The agent could not read a required project file or open the local trace file.")
@@ -460,7 +449,7 @@ def main():
         button[kind="primary"] {border-radius: 7px;}
     </style>""")
     cfg = read_json(ROOT / "config.json")
-    names = {entry["label"]: entry["display_name"] for entry in read_json(ROOT / "intents.json")["intents"]}
+    names = load_intents()["label_to_display"]
     pages = {"Data overview": data_overview, "Route an enquiry": route_enquiry,
              "Explore request groups": explore_groups, "Compare models": compare_models,
              "Ask the analysis agent": analysis_agent}
