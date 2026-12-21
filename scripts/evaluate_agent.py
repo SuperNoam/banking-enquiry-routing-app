@@ -134,6 +134,10 @@ def initial_verdict(test, trace):
         return "fail", trace["error"]["code"] + " — " + trace["error"]["message"]
     if test["requires_evidence"] and not any(call["result"]["ok"] for call in trace["calls"]):
         return "fail", "The question requires saved evidence and no tool call succeeded."
+    unsupported = trace.get("unsupported_source_ids") or []
+    if unsupported:
+        # A flag for the reviewer, not a verdict: the grader still decides pass or fail.
+        return "pending_review", "Check: answer cites source IDs no tool returned: " + ", ".join(unsupported)
     return "pending_review", ""
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from threading import Lock
 from time import perf_counter
@@ -80,6 +81,12 @@ def _evidence(calls):
     return {"source_ids": sorted(source_ids), "run_ids": sorted(run_ids)}
 
 
+def unsupported_source_ids(answer, evidence):
+    """Source IDs the answer cites that no successful tool call returned, such as invented examples."""
+    cited = set(re.findall(r"\btrain_\d+\b", answer or ""))
+    return sorted(cited - set(evidence["source_ids"]))
+
+
 class AnalysisAgent:
     def __init__(self, client, tools=None):
         self.client = client
@@ -115,6 +122,7 @@ class AnalysisAgent:
         self._run(messages, trace)
         trace["status"] = "failed" if trace["error"] else "answered"
         trace["evidence"] = _evidence(trace["calls"])
+        trace["unsupported_source_ids"] = unsupported_source_ids(trace["answer"], trace["evidence"])
         trace["duration_seconds"] = round(perf_counter() - started, 3)
         trace["usage"] = {}
         for field in ("prompt_tokens", "completion_tokens", "total_tokens"):
