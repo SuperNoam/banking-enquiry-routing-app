@@ -546,3 +546,28 @@ def test_live_evaluation_resumes_same_plan_after_quota_pause(monkeypatch, tmp_pa
     assert traces[0] == first and traces[1]["repetition"] == 2
     assert interrupted["execution_id"] not in {row["execution_id"] for row in rows}
     assert len(sleeps) == 18 and set(sleeps) == {2.0}
+
+
+def test_metrics_name_the_largest_confusion_pairs(tools):
+    route = tools.get_metrics(tools.model_ids["route"], "selection")
+    assert route["largest_confusions"] == {
+        "count": 2, "n": 240,
+        "pairs": [{"true_intent": "transfer_not_received_by_recipient", "predicted_intent": "pending_transfer"}]}
+    tied = tools.get_metrics(tools.model_ids["route"], "calibration")["largest_confusions"]
+    assert tied["count"] == 1 and len(tied["pairs"]) == 10
+    perfect = tools.get_metrics(tools.model_ids["tfidf"], "fit")["largest_confusions"]
+    assert perfect == {"count": 0, "n": perfect["n"], "pairs": []}
+
+
+def test_answer_citing_unreturned_source_ids_is_flagged(tools, tmp_path):
+    route = tools.model_ids["route"]
+    client = ScriptedClient(
+        request_tool("find_examples", {"split": "selection", "limit": 3,
+                     "filters": {"model_id": route, "true_intent": "transfer_not_received_by_recipient",
+                                 "predicted_intent": "pending_transfer"}}),
+        final_reply("Examples: train_02820, train_02837 and train_00069."))
+    trace = AnalysisAgent(client, tools).answer("Show the mistakes.", trace_path=tmp_path / TRACE_NAME)
+    assert trace["unsupported_source_ids"] == ["train_00069"]
+    test = {"requires_evidence": True}
+    verdict, notes = evaluation.initial_verdict(test, trace)
+    assert verdict == "pending_review" and "train_00069" in notes
