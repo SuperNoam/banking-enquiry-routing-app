@@ -11,20 +11,22 @@ manual comparison and three-minute recording are pending.
 
 ## Run the app
 
-Use [Python 3.12](.python-version) in a virtual environment. From the repository
-root, install the [pinned packages](requirements.txt), download the fixed MiniLM
-feature encoder once (about 90 MB), run the offline checks and start Streamlit.
+Install [Python 3.12](.python-version). From the repository root, create a
+virtual environment, install the [pinned packages](requirements.txt), and
+download the fixed MiniLM feature encoder once (about 90 MB). Then run the
+offline checks and start Streamlit.
 
 ```powershell
-python -m pip install -r requirements.txt
-python -m scripts.download_models
-python -m pytest checks
-python -m streamlit run app.py
+py -3.12 -m venv .venv
+$python = '.\.venv\Scripts\python.exe'
+& $python -m pip install -r requirements.txt
+& $python -m scripts.download_models
+& $python -m pytest checks
+& $python -m streamlit run app.py
 ```
 
-On the original Windows installation, use `& .\.venv\python.exe` in place of
-`python` if the environment is inactive. A new Windows virtual environment made
-with `python -m venv .venv` uses `.\.venv\Scripts\python.exe`.
+If you already have a Python 3.12 environment for this project, skip the
+creation step and set `$python` to that environment's Python executable.
 
 | Screen | What to inspect |
 | --- | --- |
