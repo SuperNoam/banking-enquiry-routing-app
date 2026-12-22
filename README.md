@@ -6,12 +6,20 @@ categories and lets a support manager inspect the evidence behind each result.
 **Checkpoint 4 draft** · [Agent evaluation report](submission/agent_evaluation.pdf) ·
 [AI development log](submission/ai_log.md) · [Agent evaluation plan](submission/agent_tests.json)
 
-The [reviewed results](submission/agent_results.csv) cover 4 of 20 planned live
-executions. See the [traces](submission/agent_traces.jsonl) and separate
+The [reviewed results](submission/agent_results.csv) cover 10 of 20 planned live
+executions. Eight passed and two failed with HTTP 503. See the
+[traces](submission/agent_traces.jsonl) and separate
 [quota interruptions](submission/quota_interruptions.jsonl). The report compares
-an [independent live answer](submission/worked_example.jsonl) with three
+three model-03 answers (traces 8-10) with three
 [automated Streamlit trials](submission/ui_comparison.json). Human completion
-time was not measured. The full project report and recording are pending.
+time was not measured. An [independent live answer](submission/worked_example.jsonl)
+is excluded from the experiment. This branch contains the agent section only.
+The [project report draft](https://github.com/SuperNoam/banking-enquiry-routing-app/blob/rafael-revision/submission/report.pdf)
+is on `rafael-revision`.
+
+The evaluation used the tools on `9d3feb4` and a local Gemini adapter that
+retries HTTP 503 after one and three seconds. Token counts reflect returned
+usage. The published tool validation fix was checked separately.
 
 ## Run the app
 
