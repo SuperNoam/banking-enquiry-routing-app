@@ -2,7 +2,8 @@
 
 Foundations of Data Science, Option A. This log records exchanges from the local
 project chat. Quoted prompts and responses are excerpts. Verification comes from
-commands and tool output observed in that chat. The live evaluation is pending.
+commands and tool output observed in that chat. The dated follow-up below
+records a separate verification session.
 
 ## Design 1 — Preserve the statistical checkpoint
 
@@ -108,3 +109,43 @@ commands and tool output observed in that chat. The live evaluation is pending.
   plotted counts sum to 100 for each of the six method/count settings. All 45
   checks passed at the end of checkpoint 2.
 - **Code** [`app.py`](../app.py), [`checks/test_app.py`](../checks/test_app.py), checkpoint 2 commit `694f70b`.
+
+## Follow-up verification · 22 December 2026
+
+The original seven entries do not establish the exact order in which a sample
+input, expected output and schema were proposed. This exercise revisited the
+existing implementation after integration. The earlier implementation and
+adapter work is recorded in Implementation 2 and 3.
+
+**Request (translated and condensed).** Make explicit the sample input,
+expected output, function and schema proposal, test execution and correction
+of failures described on page 23.
+
+**AI response excerpt.** “It should return 240 rows, including 23 Card delivery
+messages. I’ll also check whether an unexpected category can silently make the
+category counts add up to less than the total.”
+
+**Contract and decision.** Reuse `get_data_summary(split)`. Require an object
+with exactly one string field, `split`, drawn from `fit`, `selection` and
+`calibration`. The positive fixture comes from the pre-existing
+[data-01 reference](agent_tests.json). For `{"split":"selection"}`, expect
+`ok=true`, `n=240`, `category_counts.card_arrival=23` and run ID
+`banking77_c13c6d140f_seed42_v1:data:selection`. The result also includes
+the subset, all category counts, length statistics and training audit.
+For the negative fixture replace one category in memory with
+`unknown_category`. Expect `ok=false` and error code `INVALID_ARTIFACT`.
+
+**Observed failure and correction.** The positive fixture passed. The negative
+fixture failed at `assert result["ok"] is False` with `assert True is False`
+(43 passed, 1 failed). Reindexing counts to the configured labels silently
+dropped the unrecognised label while retaining the row in the total.
+Validate membership before aggregation. Reject a damaged subset instead
+of presenting inconsistent counts. The test changes only an in-memory copy.
+
+**Executed verification.** Ran `python -m pytest -q checks/test_agent.py` in
+an isolated copy after reviewing the guard. All 44 checks passed, including
+the new regression, the controller history and the mocked provider adapters.
+The live benchmark used the original tool code on the frozen valid data.
+See [the tool and schema](../banking77/analysis/tools.py),
+[test_summary_rejects_unrecognised_category](../checks/test_agent.py),
+[controller](../banking77/analysis/agent.py) and [adapter](../banking77/analysis/llm_client.py).

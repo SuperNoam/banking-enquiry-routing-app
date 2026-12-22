@@ -3,11 +3,23 @@
 Foundations of Data Science, Option A. The app routes enquiries across 12 banking
 categories and lets a support manager inspect the evidence behind each result.
 
-**Checkpoint 4 draft** · Report (`submission/report.pdf`) · [AI development log](submission/ai_log.md) ·
-Demo script (`submission/demo_script.md`) · [Agent evaluation plan](submission/agent_tests.json)
+**Checkpoint 4 draft** · [Agent evaluation report](submission/agent_evaluation.pdf) ·
+[AI development log](submission/ai_log.md) · [Agent evaluation plan](submission/agent_tests.json)
 
-The statistics and five screens work from saved files. The live API evaluation,
-manual comparison and three-minute recording are pending.
+The [reviewed results](submission/agent_results.csv) cover 10 of 20 planned live
+executions. Eight passed and two failed with HTTP 503. See the
+[traces](submission/agent_traces.jsonl) and separate
+[quota interruptions](submission/quota_interruptions.jsonl). The report compares
+three model-03 answers (traces 8-10) with three
+[automated Streamlit trials](submission/ui_comparison.json). Human completion
+time was not measured. An [independent live answer](submission/worked_example.jsonl)
+is excluded from the experiment. This branch contains the agent section only.
+The [project report draft](https://github.com/SuperNoam/banking-enquiry-routing-app/blob/rafael-revision/submission/report.pdf)
+is on `rafael-revision`.
+
+The evaluation used the tools on `9d3feb4` and a local Gemini adapter that
+retries HTTP 503 after one and three seconds. Token counts reflect returned
+usage. The published tool validation fix was checked separately.
 
 ## Run the app
 
@@ -135,7 +147,7 @@ requests and two correction attempts. The [API adapter](banking77/analysis/llm_c
 result to its call ID. Expand **Tool calls and results** or download the trace.
 The app stores interactive traces locally in `results/runtime_traces.jsonl`.
 
-## Evaluate the agent and finish the report
+## Reproduce the agent evaluation
 
 1. Check the [12 questions and reference answers](submission/agent_tests.json) offline
    with `python -m scripts.evaluate_agent`. Four questions run three times each. The
@@ -151,24 +163,21 @@ The app stores interactive traces locally in `results/runtime_traces.jsonl`.
    replace each `pending_review` with `pass` or `fail` in `pass_fail`. Preserve
    recorded failures and explain every failure in `review_notes`. Keep all other
    cells unchanged. Compare repeated answers and inspect unsupported claims.
-4. Use the worked request in `submission/demo_script.md` for the manual
-   comparison. Time yourself from opening **Compare models** through selecting
-   **Route classifier** and **Selection**, finding the largest off-diagonal
-   confusion count and filtering the predictions CSV for the matching texts.
-   Verify the pair, count and examples against the reference. In the agent trace,
-   check that the metrics result guides the example lookup.
-5. Validate the reviewed rows and regenerate the report with the
-   offline report builder (`scripts/build_report.py`). Use the actual directory and
-   measured time in seconds.
+4. Run the [button comparison](scripts/measure_comparison.py) with
+   `python -m scripts.measure_comparison`. It opens **Compare models** in
+   Streamlit AppTest, selects **Route classifier** and **Selection**, reads
+   the largest off-diagonal matrix cell and filters the predictions export.
+   It checks the run, labels, counts, source IDs and texts against `model-03`.
+   Timings exclude startup, browser rendering and human interaction.
+5. Validate all 20 reviewed executions in the completed run directory.
 
 ```powershell
 $run = Read-Host 'Evaluation directory printed by the runner'
 python -m scripts.evaluate_agent --check-results $run
-$seconds = Read-Host 'Seconds for the verified manual comparison'
-python -m scripts.build_report --evaluation $run --manual-seconds $seconds
 ```
 
-Before submission, inspect the reviewed evidence for sensitive data. Copy
-`agent_traces.jsonl` and `agent_results.csv` into the repository and link both
-here. Document any quota interruptions. Check the final PDF, then link the
-three-minute recording with a successful live exchange and a CSV export.
+Keep local credentials and unrelated app conversations private. Published
+traces omit Gemini replay signatures and retain the questions, prompt, model
+replies, tool inputs and results, final answers and usage. The CSV references
+one-based JSONL line numbers. The runner resumes from its original local
+directory, which also holds its lock and provider settings.

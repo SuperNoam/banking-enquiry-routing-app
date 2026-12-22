@@ -142,6 +142,8 @@ class AnalysisTools:
     def get_data_summary(self, split):
         self._validate("get_data_summary", {"split": split})
         rows = self._partition(f"data/development/{split}.csv", split)
+        if not rows.category.isin(self.categories).all():
+            raise ToolError("INVALID_ARTIFACT", "The saved subset contains an unrecognised category.")
         audit = read_json(self.root / "data/development_summary.json")
         lengths = {
             unit: rows[column].agg(["min", "median", "mean", "max"]).to_dict()
