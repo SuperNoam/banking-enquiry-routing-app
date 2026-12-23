@@ -3,11 +3,13 @@
 Foundations of Data Science, Option A. The app routes enquiries across 12 banking
 categories and lets a support manager inspect the evidence behind each result.
 
+[Watch the narrated demo (3 minutes, MP4)](submission/Banking77-demo.mp4)
+
 **Checkpoint 4 draft** · Report (`submission/report.pdf`) · [AI development log](submission/ai_log.md) ·
 Demo script (`submission/demo_script.md`) · [Agent evaluation plan](submission/agent_tests.json)
 
-The statistics and five screens work from saved files. The live API evaluation,
-manual comparison and three-minute recording are pending.
+The statistics and five screens work from saved files. The live API evaluation
+and manual comparison are pending.
 
 ## Run the app
 
@@ -170,5 +172,4 @@ python -m scripts.build_report --evaluation $run --manual-seconds $seconds
 
 Before submission, inspect the reviewed evidence for sensitive data. Copy
 `agent_traces.jsonl` and `agent_results.csv` into the repository and link both
-here. Document any quota interruptions. Check the final PDF, then link the
-three-minute recording with a successful live exchange and a CSV export.
+here. Document any quota interruptions. Check the final PDF.
