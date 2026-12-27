@@ -5,4 +5,4 @@
 *.csv text eol=lf
 *.joblib -text
 *.npy -text
-*.pdf -text
+*.pdf binary

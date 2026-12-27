@@ -1,0 +1,62 @@
+[
+  {
+    "seconds": 0.4167,
+    "process_cpu_seconds": 0.4219,
+    "export_bytes": 136336,
+    "run_id": "banking77_c13c6d140f_seed42_v1:route_encoder_temperature:selection",
+    "n": 240,
+    "true_intent": "transfer_not_received_by_recipient",
+    "predicted_intent": "pending_transfer",
+    "count": 2,
+    "examples": [
+      {
+        "source_id": "train_02820",
+        "text": "How long will it take to receive my money from my transfer transaction?"
+      },
+      {
+        "source_id": "train_02837",
+        "text": "What is the time for a transfer?"
+      }
+    ]
+  },
+  {
+    "seconds": 0.3868,
+    "process_cpu_seconds": 0.3906,
+    "export_bytes": 136336,
+    "run_id": "banking77_c13c6d140f_seed42_v1:route_encoder_temperature:selection",
+    "n": 240,
+    "true_intent": "transfer_not_received_by_recipient",
+    "predicted_intent": "pending_transfer",
+    "count": 2,
+    "examples": [
+      {
+        "source_id": "train_02820",
+        "text": "How long will it take to receive my money from my transfer transaction?"
+      },
+      {
+        "source_id": "train_02837",
+        "text": "What is the time for a transfer?"
+      }
+    ]
+  },
+  {
+    "seconds": 0.3876,
+    "process_cpu_seconds": 0.375,
+    "export_bytes": 136336,
+    "run_id": "banking77_c13c6d140f_seed42_v1:route_encoder_temperature:selection",
+    "n": 240,
+    "true_intent": "transfer_not_received_by_recipient",
+    "predicted_intent": "pending_transfer",
+    "count": 2,
+    "examples": [
+      {
+        "source_id": "train_02820",
+        "text": "How long will it take to receive my money from my transfer transaction?"
+      },
+      {
+        "source_id": "train_02837",
+        "text": "What is the time for a transfer?"
+      }
+    ]
+  }
+]

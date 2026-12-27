@@ -115,6 +115,20 @@ def test_direct_calls_also_reject_official_test(tools, monkeypatch):
             call()
 
 
+def test_summary_rejects_unrecognised_category(tools, monkeypatch):
+    arguments = {"split": "selection"}
+    summary = tools.invoke("get_data_summary", arguments)["data"]
+    assert summary["n"] == 240
+    assert summary["category_counts"]["card_arrival"] == 23
+
+    rows = tools._csv("data/development/selection.csv")
+    rows.loc[0, "category"] = "unknown_category"
+    monkeypatch.setattr(tools, "_csv", lambda path: rows)
+    result = tools.invoke("get_data_summary", arguments)
+    assert result["ok"] is False
+    assert result["error"]["code"] == "INVALID_ARTIFACT"
+
+
 def test_metrics_match_id_and_missing_artifact_is_reported(tools, monkeypatch):
     route = tools.get_metrics(tools.model_ids["route"], "calibration")
     assert route["n"] == 240 and len(route["confusion_matrix"]) == 12
