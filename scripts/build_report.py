@@ -715,7 +715,7 @@ def evaluation_conditions(report, rows, traces):
     first_day = dates.count(dates[0])
     report.plain(f"Executions 1 to {first_day} ran on {dates[0]} and executions {first_day + 1} to {len(rows)} resumed on "
                  f"{dates[-1]} after the quota reset. All used the same model, prompt, plan and agent code (commit "
-                 "eb07e85), including the largest_confusions field and the check for source IDs that no tool returned. "
+                 "21170bc), including the largest_confusions field and the check for source IDs that no tool returned. "
                  "The check flagged no answers.")
     report.plain("The adapter had no automatic retry during these executions. Because both failures were HTTP 503, "
                  "a retry after 1 and 3 seconds was added afterwards and tested with mocked responses. The check for "

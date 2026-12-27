@@ -15,7 +15,7 @@ executions. Eighteen passed and two failed with HTTP 503. See the
 agent with three [automated Streamlit trials](submission/ui_comparison.json) and
 one timed manual run.
 
-The 20 executions ran on 22 and 23 December 2026 with the agent code at `eb07e85`
+The 20 executions ran on 22 and 23 December 2026 with the agent code at `21170bc`
 and no automatic retry. Executions 11 to 20 resumed after the daily quota reset.
 The HTTP 503 retry and the unrecognised-category check were added afterwards.
 An earlier start on 21 December, which stopped after one HTTP 503 failure, is not
