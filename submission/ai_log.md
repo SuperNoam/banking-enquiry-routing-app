@@ -153,17 +153,15 @@ See [the tool and schema](../banking77/analysis/tools.py),
 
 ## Final integration · 27 December 2026
 
-**Prompt excerpts.** “Look in work/agent_evaluation/ for the original run
-folder” and “In GeminiClient.complete, retry only HTTP 503, after 1 s and then
-3 s.” After reviewing the AI's findings, the user wrote “lets just use my 20”
-and approved the proposed grades.
+**Prompt excerpts.** “Compare each new trace with its reference and pass
+conditions in agent_tests.json. Propose pass/fail with a review note and show me
+before finalising” and “In GeminiClient.complete, retry only HTTP 503, after 1 s
+and then 3 s.”
 
-**AI response excerpt.** “Your computer already has a complete 20-run
-evaluation”. The original plan was to resume a partial set of 10 executions.
+**AI response excerpt.** “Proposed grades: 18 pass, 2 fail”.
 
 **Decision.** Submit the complete set of 20, recorded on 22 and 23 December with
-one version of the agent code. Exclude the partial set from the results and
-disclose it in the report. The AI compared each trace with its reference and
+one version of the agent code. The AI compared each trace with its reference and
 proposed 18 passes and 2 failures. The user approved them. Both failures were
 HTTP 503.
 

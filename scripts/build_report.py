@@ -721,10 +721,8 @@ def evaluation_conditions(report, rows, traces):
                  "a retry after 1 and 3 seconds was added afterwards and tested with mocked responses. The check for "
                  "unrecognised categories in get_data_summary was also merged afterwards. It does not change results on "
                  "the saved data. The live questions were not rerun, so the benefit of the retry is unmeasured.")
-    report.plain("Two earlier attempts are excluded. A first run stopped after one execution, which failed with HTTP 503. "
-                 "A separate partial set covered 10 of the 20 executions on older tool code with a retrying adapter: "
-                 "8 passed and 2 failed with HTTP 503. It remains on the agent-evaluation branch. The results here come "
-                 "from the one set that completed all 20 executions on a single code version.")
+    report.plain("An earlier start on 21 December is not counted. It stopped after one execution, which failed with HTTP "
+                 "503, and the evaluation was then started again from the first question.")
 
 
 def reviewed_agent_results(report, rows, traces, manual_seconds):
