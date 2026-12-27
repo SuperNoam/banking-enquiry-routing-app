@@ -343,6 +343,33 @@ def test_provider_errors_omit_provider_body_and_do_not_retry(adapter):
     assert "fixture-key" not in str(caught.value) and len(requests) == 1
 
 
+@pytest.mark.parametrize("statuses,expected_code,expected_waits", [
+    ([503, 200], None, [1]),
+    ([503, 503, 200], None, [1, 3]),
+    ([503, 503, 503], "API_STATUS", [1, 3]),
+    ([503, 429], "API_RATE_LIMIT", [1]),
+    ([500], "API_STATUS", []),
+])
+def test_gemini_retries_only_http_503(monkeypatch, statuses, expected_code, expected_waits):
+    remaining, waits = list(statuses), []
+    monkeypatch.setattr(llm_client, "sleep", waits.append)
+
+    def respond(request):
+        status = remaining.pop(0)
+        return httpx.Response(status, json={"candidates": [{"finishReason": "STOP", "content": {
+            "role": "model", "parts": [{"text": "Recovered"}]}}]} if status == 200 else {})
+
+    settings = APISettings("mock-api-model", GEMINI_BASE_URL, 2, "fixture-key", "gemini")
+    with GeminiClient(settings, http_client=httpx.Client(transport=httpx.MockTransport(respond))) as client:
+        if expected_code:
+            with pytest.raises(LLMError) as caught:
+                client.complete([{"role": "user", "content": "Fixture"}], [])
+            assert caught.value.code == expected_code
+        else:
+            assert client.complete([{"role": "user", "content": "Fixture"}], []).message["content"] == "Recovered"
+    assert waits == expected_waits and not remaining
+
+
 def test_gemini_adapter_replays_signed_calls_with_real_dependent_tool_results(tools):
     test = next(case for case in read_json(PLAN_PATH)["cases"] if case["id"] == "model-03")
     reference = test["reference"]

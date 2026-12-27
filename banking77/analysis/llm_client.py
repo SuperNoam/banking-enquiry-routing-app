@@ -7,6 +7,7 @@ import math
 import os
 import re
 from dataclasses import dataclass, field
+from time import sleep
 from urllib.parse import urlsplit
 
 import httpx
@@ -18,6 +19,7 @@ from banking77.common import ROOT
 DEFAULT_MODEL = "gpt-6-luna"
 GEMINI_DEFAULT_MODEL = "gemini-4-hydrogen"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1"
+GEMINI_503_WAITS = (1, 3)  # Seconds before each retry of a temporarily unavailable model.
 
 
 class LLMError(RuntimeError):
@@ -164,7 +166,7 @@ class GeminiClient:
                     for definition in definitions
                 ]}]
                 payload["toolConfig"] = {"functionCallingConfig": {"mode": "AUTO"}}
-            response = self._client.post(self._url, headers=self._headers, json=payload)
+            response = self._post(payload)
             response.raise_for_status()
             return self._reply(response.json(), len(messages))
         except httpx.TimeoutException as error:
@@ -175,6 +177,15 @@ class GeminiClient:
             raise _status_error(error.response.status_code) from error
         except (AttributeError, KeyError, TypeError, ValueError) as error:
             raise LLMError("MALFORMED_REPLY", "Gemini returned an unreadable reply.") from error
+
+    def _post(self, payload):
+        """Send one request, retrying only HTTP 503. Quota and other errors return immediately."""
+        for wait in GEMINI_503_WAITS:
+            response = self._client.post(self._url, headers=self._headers, json=payload)
+            if response.status_code != 503:
+                return response
+            sleep(wait)
+        return self._client.post(self._url, headers=self._headers, json=payload)
 
     @staticmethod
     def _history(messages):
