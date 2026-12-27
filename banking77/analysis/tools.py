@@ -170,11 +170,15 @@ class AnalysisTools:
                                "conflicting_groups_excluded", "conflicting_rows_excluded"]},
         })
 
-    def predict_enquiry(self, text):
-        self._validate("predict_enquiry", {"text": text})
+    def get_router(self):
+        """Share the saved classifier between the UI and the prediction tool."""
         if self.router is None:
             self.router = Router(self.root)
-        return self.router.predict(text)
+        return self.router
+
+    def predict_enquiry(self, text):
+        self._validate("predict_enquiry", {"text": text})
+        return self.get_router().predict(text)
 
     def get_metrics(self, model_id, split):
         self._validate("get_metrics", {"model_id": model_id, "split": split})

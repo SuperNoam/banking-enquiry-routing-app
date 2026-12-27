@@ -9,14 +9,30 @@ import streamlit as st
 
 from banking77.analysis import llm_client
 from banking77.analysis.agent import AnalysisAgent, QUESTION_LIMIT, json_text
+from banking77.analysis.tools import AnalysisTools
 from banking77.app_data import (METHOD_NAMES, SPLIT_NAMES, category_counts, csv_bytes, percent, probability_table,
                       representatives, route_export, table, threshold_table)
 from banking77.common import ROOT, read_json
-from banking77.data import DEVELOPMENT_SPLITS, load_intents
-from banking77.models import MODEL_NAMES, Router
+from banking77.data import DEVELOPMENT_SPLITS
+from banking77.models import MODEL_NAMES, load_encoder
 
 TEAL = "#087f8c"
 NAVY = "#243d5a"
+
+
+def session_tools():
+    """Load project settings and the saved Route model once per Streamlit session."""
+    if "analysis_tools" not in st.session_state:
+        tools = AnalysisTools()
+        try:
+            router = tools.get_router()
+            if router.config["chosen_method"] == "encoder":
+                load_encoder(str(router.root))
+        except (OSError, ValueError, RuntimeError, ImportError) as error:
+            # Keep browsing available. Routing will retry the missing resource on demand.
+            st.warning(f"Could not preload the routing model. {error}")
+        st.session_state.analysis_tools = tools
+    return st.session_state.analysis_tools
 
 
 def chart(figure):
@@ -99,7 +115,8 @@ def data_overview(cfg, names):
         st.dataframe(pd.DataFrame(audit["counts"]).rename(index=names), width="stretch")
 
 
-def route_enquiry(cfg, names):
+def route_enquiry(tools):
+    cfg, names = tools.config, tools.names
     st.title("Route an enquiry")
     st.caption("Classify a new message using the saved model, adjusted probabilities and review rule.")
     with st.form("route_form"):
@@ -110,10 +127,10 @@ def route_enquiry(cfg, names):
         st.session_state.pop("route_result", None)
         try:
             with st.spinner("Classifying the enquiry…"):
-                st.session_state.route_result = Router().predict(text)
+                st.session_state.route_result = tools.get_router().predict(text)
         except ValueError as error:
             st.error(str(error))
-        except (OSError, RuntimeError) as error:
+        except (OSError, RuntimeError, ImportError) as error:
             st.error(f"Routing is unavailable. {error}")
     result = st.session_state.get("route_result")
     if result is None:
@@ -375,7 +392,7 @@ def compare_models(cfg, names):
         bootstrap_panel()
 
 
-def analysis_agent(_cfg, _names):
+def analysis_agent(tools):
     st.title("Ask the analysis agent")
     st.caption("Ask about fit, selection, or calibration data and saved model results.")
     settings = None
@@ -397,7 +414,7 @@ def analysis_agent(_cfg, _names):
         else:
             try:
                 with st.spinner("Checking the saved results…"), llm_client.create_client(settings) as client:
-                    st.session_state.analysis_trace = AnalysisAgent(client).answer(question)
+                    st.session_state.analysis_trace = AnalysisAgent(client, tools).answer(question)
             except OSError:
                 st.error("The agent could not read a required project file or open the local trace file.")
 
@@ -452,11 +469,15 @@ def main():
         [data-testid="stSidebar"] h1 {font-size: 1.5rem;}
         button[kind="primary"] {border-radius: 7px;}
     </style>""")
-    cfg = read_json(ROOT / "config/config.json")
-    names = load_intents()["label_to_display"]
-    pages = {"Data overview": data_overview, "Route an enquiry": route_enquiry,
-             "Explore request groups": explore_groups, "Compare models": compare_models,
-             "Ask the analysis agent": analysis_agent}
+    tools = session_tools()
+    cfg, names = tools.config, tools.names
+    pages = {
+        "Data overview": lambda: data_overview(cfg, names),
+        "Route an enquiry": lambda: route_enquiry(tools),
+        "Explore request groups": lambda: explore_groups(cfg, names),
+        "Compare models": lambda: compare_models(cfg, names),
+        "Ask the analysis agent": lambda: analysis_agent(tools),
+    }
     st.sidebar.title("Enquiry desk")
     st.sidebar.caption("BANKING77 · Support operations")
     screen = st.sidebar.radio("Workspace", list(pages), key="screen", label_visibility="collapsed")
@@ -465,7 +486,7 @@ def main():
     st.sidebar.write(cfg["route_model_id"])
     st.sidebar.caption(rule_text(cfg))
     try:
-        pages[screen](cfg, names)
+        pages[screen]()
     except FileNotFoundError as error:
         st.error(f"A required saved project file is missing. {error}")
 

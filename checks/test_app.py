@@ -12,6 +12,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.mixture import GaussianMixture
 from streamlit.testing.v1 import AppTest
 
+from banking77 import models
 from banking77.app_data import csv_bytes, representatives, route_export, threshold_table
 from banking77.common import ROOT, digest, read_json
 from banking77.models import Router
@@ -42,6 +43,42 @@ def downloads(monkeypatch):
 @pytest.fixture
 def app():
     return AppTest.from_file(ROOT / "app.py", default_timeout=30).run()
+
+
+def test_startup_prepares_and_reuses_router_and_agent_settings(monkeypatch):
+    encoder_loads = []
+    monkeypatch.setattr(models, "load_encoder", encoder_loads.append)
+    app = AppTest.from_file(ROOT / "app.py", default_timeout=30).run()
+    assert not app.exception and not app.error and not app.warning
+    tools = app.session_state.analysis_tools
+    router = tools.router
+    assert isinstance(router, Router) and router.config["chosen_method"] in router.bundle
+    assert encoder_loads == [str(ROOT)]
+    assert tools.settings["route_model_id"] == router.config["route_model_id"]
+    assert list(tools.settings["categories"]) == router.labels
+    assert tools.settings["development_subsets"] == ["fit", "selection", "calibration"]
+    assert len(tools.registry) == 5
+
+    app.sidebar.radio(key="screen").set_value("Route an enquiry").run()
+    app.sidebar.radio(key="screen").set_value("Ask the analysis agent").run()
+    assert not app.exception and not app.error
+    assert app.session_state.analysis_tools is tools
+    assert tools.get_router() is router
+    assert encoder_loads == [str(ROOT)]
+
+
+def test_missing_encoder_at_startup_keeps_saved_results_available(monkeypatch):
+    def unavailable(root):
+        raise FileNotFoundError("MiniLM is missing. Run: python -m scripts.download_models")
+
+    monkeypatch.setattr(models, "load_encoder", unavailable)
+    app = AppTest.from_file(ROOT / "app.py", default_timeout=30).run()
+    assert not app.exception and not app.error
+    assert "scripts.download_models" in app.warning[0].value
+    assert app.title[0].value == "Data overview"
+    app.sidebar.radio(key="screen").set_value("Compare models").run()
+    assert not app.exception and not app.error
+    assert app.title[0].value == "Compare models"
 
 
 @pytest.mark.parametrize("screen", [

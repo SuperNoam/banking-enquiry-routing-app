@@ -252,13 +252,14 @@ def application_design(report, cfg, has_evaluation, code_baseline):
         ("checks/", "Offline pytest suites.", "Splits, probabilities, scores, screens, exports, tools and controller."),
     ], [1.45, 2.05, 2.2], tight=True)
     report.subhead("Why the app loads saved results")
-    report.plain("Training and evaluation run separately through train_evaluate.py. At startup the app reads "
-                 "config/config.json and config/intents.json: the category order, model IDs, T and review rule. "
-                 "Screens read the saved CSV and JSON results. Pressing Route creates a Router that loads the saved "
-                 "classifier bundle; the frozen MiniLM encoder is cached after its first use. No screen fits a model. "
-                 "This keeps requests responsive and ensures that the route, graphs and exports refer to the frozen "
-                 "settings. The alternative, fitting when a screen opens, would add latency, make results depend on "
-                 "each session and risk using official test data after the settings were chosen.")
+    report.plain("Training and evaluation run separately through train_evaluate.py. After the evaluation we moved "
+                 "model loading to startup. The app reads config/config.json and config/intents.json, builds the "
+                 "agent settings and loads the saved classifier and frozen MiniLM encoder. Route and the agent’s "
+                 "prediction tool reuse the same "
+                 "classifier, category order, temperature and review rule. Screens read saved CSV and JSON results "
+                 "as needed. Loading the model once takes time at startup but keeps later requests responsive. "
+                 "Fitting a model when a screen opens would delay each prediction and could make the displayed "
+                 "results disagree with the saved evaluation.")
     report.subhead("Why agent tools are separate from the comparison screen")
     report.plain("The comparison screen can show official test results. The agent reads separate development "
                  "partitions through a registry of five validated functions. Giving the model a general table "
@@ -552,9 +553,10 @@ def grouping_results(report, names, fit, assignments, quality, shuffles):
                  "Group sizes and dominant labels describe all assigned fit rows in each group. For the K-means examples above, the representative is the closest saved member to the centre.")
     group_table(report, names, fit, assignments, "gmm")
     report.subhead("Mixed groups need context")
-    report.plain("K-means k=18 Group 10 includes 28 Pending transfer, 28 Transfer not received and four other "
-                 "labels. The representative asks how long a transfer takes to post. A queue assignment would "
-                 "benefit from knowing whether the transfer is still pending in the sender's app or has already left.")
+    report.plain("K-means group 10 (k=18) contains 28 Pending transfer enquiries and 28 Transfer not received "
+                 "enquiries. The other four messages span three categories. The representative asks how long a "
+                 "transfer takes to post. To decide what to check next, ask whether the transfer is still pending in the "
+                 "sender’s app or has already left the account.")
     report.plain("Gaussian mixture k=12 has mean ARI 0.7066. Its group 10 includes 60 Failed transfer, 48 Pending "
                  "transfer and 17 Transfer not received messages. The broad question “My transfer isn't in” helps "
                  "explain the mixture. Browse group sizes and category counts before drawing conclusions from one example.")
@@ -603,8 +605,8 @@ def agent_description(report, reference, has_evaluation):
           "The subset must be fit, selection or calibration. Extra fields are rejected."),
         ("Success", "ok, data", "data carries n, accuracy, F1, mean loss, category order, confusion counts, "
           "largest_confusions, available review results and model/subset/run IDs."),
-        ("Error", "ok, error, context", "error carries a machine-readable code and explanation. Known model, "
-          "subset and run context are included when available."),
+        ("Error", "ok, error", "ok is false. The error object contains code and message. When available, "
+          "split, model_id and run_id appear alongside error as top-level fields."),
     ], [1, 1.27, 3.15])
     report.subhead("Dependent mistake lookup")
     report.plain("The project question asks for the most common recorded/predicted error pair on selection and "
@@ -751,8 +753,8 @@ def reviewed_agent_results(report, rows, traces, manual_seconds):
         for call in trace["calls"]:
             data = call["result"].get("data", {})
             if call["name"] == "get_metrics" and call["result"]["ok"]:
-                report.plain(f"{call['call_id']} retrieved {data['n']} labelled messages and their confusion matrix "
-                             f"from {data['run_id']}.")
+                report.plain(f"{call['call_id']} retrieved the summary scores and confusion matrix for "
+                             f"{data['n']} selection messages from {data['run_id']}.")
             if call["name"] == "find_examples" and call["result"]["ok"]:
                 ids = ", ".join(entry["source_id"] for entry in data["examples"])
                 report.plain(f"{call['call_id']} returned {len(data['examples'])} matching source rows ({ids}). "
