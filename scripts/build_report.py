@@ -715,7 +715,7 @@ def reviewed_agent_results(report, rows, traces, manual_seconds):
     report.table(["Case", "Run", "Grade", "Seconds", "Tokens", "Review note"], [
         (row["case_id"], row["repetition"], row["pass_fail"], row["duration_seconds"], row["total_tokens"] or "Unavailable",
          shorten(row["review_notes"], 170)) for row in rows
-    ], [.68, .34, .44, .6, .8, 3.4], numeric=(1, 3, 4), tight=True)
+    ], [.7, .36, .54, .62, .82, 3.3], numeric=(1, 3, 4), tight=True)
     evaluation_conditions(report, rows, traces)
 
     report.heading("04  /  AGENT BEHAVIOUR", "A dependent question and the app controls")
