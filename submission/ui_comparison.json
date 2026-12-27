@@ -1,7 +1,7 @@
 [
   {
-    "seconds": 0.4167,
-    "process_cpu_seconds": 0.4219,
+    "seconds": 0.3638,
+    "process_cpu_seconds": 0.3281,
     "export_bytes": 136336,
     "run_id": "banking77_c13c6d140f_seed42_v1:route_encoder_temperature:selection",
     "n": 240,
@@ -20,8 +20,8 @@
     ]
   },
   {
-    "seconds": 0.3868,
-    "process_cpu_seconds": 0.3906,
+    "seconds": 0.3535,
+    "process_cpu_seconds": 0.3438,
     "export_bytes": 136336,
     "run_id": "banking77_c13c6d140f_seed42_v1:route_encoder_temperature:selection",
     "n": 240,
@@ -40,8 +40,8 @@
     ]
   },
   {
-    "seconds": 0.3876,
-    "process_cpu_seconds": 0.375,
+    "seconds": 0.3583,
+    "process_cpu_seconds": 0.3594,
     "export_bytes": 136336,
     "run_id": "banking77_c13c6d140f_seed42_v1:route_encoder_temperature:selection",
     "n": 240,

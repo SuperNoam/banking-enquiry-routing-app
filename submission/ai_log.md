@@ -145,7 +145,35 @@ of presenting inconsistent counts. The test changes only an in-memory copy.
 **Executed verification.** Ran `python -m pytest -q checks/test_agent.py` in
 an isolated copy after reviewing the guard. All 44 checks passed, including
 the new regression, the controller history and the mocked provider adapters.
-The live benchmark used the original tool code on the frozen valid data.
+The submitted live evaluation ran before this guard was merged, on the frozen
+valid data, so the guard does not change its results.
 See [the tool and schema](../banking77/analysis/tools.py),
 [test_summary_rejects_unrecognised_category](../checks/test_agent.py),
 [controller](../banking77/analysis/agent.py) and [adapter](../banking77/analysis/llm_client.py).
+
+## Final integration · 27 December 2026
+
+**Prompt excerpts.** “Look in work/agent_evaluation/ for the original run
+folder” and “In GeminiClient.complete, retry only HTTP 503, after 1 s and then
+3 s.” After reviewing the AI's findings, the user wrote “lets just use my 20”
+and approved the proposed grades.
+
+**AI response excerpt.** “Your computer already has a complete 20-run
+evaluation”. The original plan was to resume a partial set of 10 executions.
+
+**Decision.** Submit the complete set of 20, recorded on 22 and 23 December with
+one version of the agent code. Exclude the partial set from the results and
+disclose it in the report. The AI compared each trace with its reference and
+proposed 18 passes and 2 failures. The user approved them. Both failures were
+HTTP 503.
+
+**Correction.** Add the retry to the Gemini adapter after the evaluation. The
+new test failed first because the adapter had no retry (5 failed). It then
+passed for recovery, repeated failure, HTTP 429 and HTTP 500.
+
+**Executed verification.** All 97 checks passed after the change. The published
+traces were scanned for the API key and Gemini replay signatures. None were found.
+
+**Code and evidence.** [`llm_client.py`](../banking77/analysis/llm_client.py),
+[`checks/test_agent.py`](../checks/test_agent.py), [results](agent_results.csv),
+[traces](agent_traces.jsonl).

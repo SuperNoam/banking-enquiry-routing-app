@@ -581,15 +581,15 @@ def agent_description(report, reference, has_evaluation):
         ("Input", "model_id, split", "Both are required strings. The model ID must match a saved model. "
           "The subset must be fit, selection or calibration. Extra fields are rejected."),
         ("Success", "ok, data", "data carries n, accuracy, F1, mean loss, category order, confusion counts, "
-          "available review results and model/subset/run IDs."),
+          "largest_confusions, available review results and model/subset/run IDs."),
         ("Error", "ok, error, context", "error carries a machine-readable code and explanation. Known model, "
           "subset and run context are included when available."),
     ], [1, 1.27, 3.15])
     report.subhead("Dependent mistake lookup")
     report.plain("The project question asks for the most common recorded/predicted error pair on selection and "
                  "up to three matching enquiries. The first call retrieves the Route confusion counts and category "
-                 "order. The model reads the largest off-diagonal cell, then uses its labels with the same model and "
-                 "subset in find_examples. The final answer can cite each returned source and the scores run.")
+                 "order. The result also names the largest off-diagonal pair, computed in Python, so the model "
+                 "need not scan the matrix. The model then uses that pair with the same model and subset in find_examples. The final answer can cite each returned source and the scores run.")
     maximum = reference["largest_mistake_count"]
     if maximum:
         pair = reference["valid_pairs"][0]
@@ -606,7 +606,8 @@ def agent_description(report, reference, has_evaluation):
                  "test data. That text stays inside a tool result. An attempted get_metrics request with split=test "
                  "returns INVALID_SPLIT before data is read. The tool-call trace keeps the failure and its call ID.")
     report.plain("The Windows suite covers invalid inputs, unavailable tools, malformed replies and request limits. "
-                 "Mocked HTTP checks cover Gemini’s signed tool history for the worked question and resuming after a quota limit. "
+                 "Mocked HTTP checks cover Gemini’s signed tool history for the worked question, resuming after a quota limit "
+                 "and retrying HTTP 503. "
                  "The live plan contains 12 cases and 20 executions, including four cases repeated three times.")
     if not has_evaluation:
         report.plain("Live answers, pass/fail grades, repeatability findings, latency and token usage are pending. "
@@ -621,16 +622,86 @@ def shorten(text, limit=220):
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
 
 
-def manual_comparison(report, seconds):
+def seconds_list(values):
+    return ", ".join(f"{float(value):.2f}" for value in values) + " s"
+
+
+def manual_comparison(report, seconds, rows=()):
+    trials = read_json(ROOT / "submission/ui_comparison.json")
     report.subhead("Comparison with app controls")
-    report.plain("Compare models → Selection → Route exposes the count in the confusion matrix and the source "
-                 "texts in the predictions CSV. A scripted rehearsal recovered both rows in 0.22 seconds, covering "
-                 "app selection, export and filtering with zero API tokens. Human reading time is separate.")
+    report.plain("The same question can be answered in the app: Compare models → Route classifier → Selection shows the "
+                 "confusion matrix, and the predictions CSV holds the matching texts. A script drove those controls "
+                 "through Streamlit AppTest three times. One manual run was also timed.")
+    runs = [row for row in rows if row["case_id"] == "model-03"]
+    answered = [row for row in runs if row["controller_status"] == "answered"]
+    scripted = ("Scripted controls", f"{len(trials)}/{len(trials)}", seconds_list(trial["seconds"] for trial in trials), "None")
+    table_rows = [scripted]
     if seconds is not None:
-        report.plain(f"The timed manual run took {seconds:.1f} seconds and recovered the reference pair, count and rows. "
-                     "Compare this single manual observation with the recorded model times and correctness grades.")
+        table_rows.append(("Manual run", "1/1", f"{seconds:.0f} s", "None"))
+    if runs:
+        passed = sum(row["pass_fail"] == "pass" for row in runs)
+        tokens = sum(int(row["total_tokens"]) for row in answered)
+        table_rows.append(("Agent, model-03", f"{passed}/{len(runs)}",
+                           seconds_list(row["duration_seconds"] for row in answered) + " (answered runs)", f"{tokens:,}"))
+    report.table(["Method", "Correct", "Elapsed time", "API tokens"], table_rows, [1.2, .6, 2.3, .8], numeric=(1, 3))
+    report.plain("Every completed trial found the same pair, the count of 2 in 240 and both source texts. The scripted "
+                 "times cover app processing only. They exclude startup, browser rendering, reading and decisions.")
+    if seconds is not None:
+        report.plain("The manual run is a single observation by a team member who already knew the app and the question, "
+                     "so a new user would probably need longer. It does not establish a general speed advantage for "
+                     "either method. The agent's gain is convenience: one question replaces the matrix lookup and the "
+                     "two-column filter, and the answer explains why there is no third example. Its costs are API quota "
+                     "and exposure to service failures.")
     else:
-        report.plain("Human time for completing the workflow is pending. The scripted time measures the app-side work.", "small")
+        report.plain("Human completion time was not measured.", "small")
+
+
+def evaluation_conditions(report, rows, traces):
+    """Explain repeatability, service failures and how the executions were collected."""
+    report.heading("04  /  AGENT BEHAVIOUR", "Consistency, interruptions and provenance")
+    report.subhead("Repeated questions")
+    grouped = {}
+    for row, trace in zip(rows, traces):
+        grouped.setdefault(row["case_id"], []).append((row, trace))
+    repeated = []
+    for case_id, items in grouped.items():
+        if len(items) < 2:
+            continue
+        answered = [(row, trace) for row, trace in items if row["controller_status"] == "answered"]
+        sequences = {tuple(call["name"] for call in trace["calls"]) for _, trace in answered}
+        tools = " / ".join(" → ".join(names) or "none" for names in sorted(sequences))
+        passed = sum(row["pass_fail"] == "pass" for row, _ in items)
+        repeated.append((case_id, f"{passed}/{len(items)}", tools,
+                         seconds_list(row["duration_seconds"] for row, _ in answered)))
+    report.table(["Case", "Passed", "Tools in answered runs", "Seconds in answered runs"], repeated,
+                 [.8, .6, 2, 1.7], numeric=(1,), tight=True)
+    report.plain("Answered repeats used the same tools in the same order and reported the same facts. Wording, optional "
+                 "detail and completion time varied. Three repeats per case cannot estimate a reliable failure rate.")
+    report.subhead("Service failures")
+    failed = [row for row in rows if row["controller_status"] == "failed"]
+    report.plain(f"{len(failed)} executions ({', '.join(row['case_id'] + ' run ' + row['repetition'] for row in failed)}) "
+                 "ended with HTTP 503 before any model reply or tool call. They are kept as failures. invalid-02 runs "
+                 "once, so the agent's response to a group number outside the valid range was not observed live. "
+                 "Offline checks confirm that the tool rejects such a request.")
+    interruptions = (ROOT / "submission/quota_interruptions.jsonl").read_text(encoding="utf-8").splitlines()
+    report.plain(f"The free tier allowed 20 requests per day for this model, and one question can use several. HTTP 429 "
+                 f"interruptions recorded: {len(interruptions)}, before group-01 run 1. This is saved "
+                 "separately and is not graded.")
+    report.subhead("How the 20 executions were collected")
+    dates = [trace["started_at_utc"][:10] for trace in traces]
+    first_day = dates.count(dates[0])
+    report.plain(f"Executions 1 to {first_day} ran on {dates[0]} and executions {first_day + 1} to {len(rows)} resumed on "
+                 f"{dates[-1]} after the quota reset. All used the same model, prompt, plan and agent code (commit "
+                 "eb07e85), including the largest_confusions field and the check for source IDs that no tool returned. "
+                 "The check flagged no answers.")
+    report.plain("The adapter had no automatic retry during these executions. Because both failures were HTTP 503, "
+                 "a retry after 1 and 3 seconds was added afterwards and tested with mocked responses. The check for "
+                 "unrecognised categories in get_data_summary was also merged afterwards. It does not change results on "
+                 "the saved data. The live questions were not rerun, so the benefit of the retry is unmeasured.")
+    report.plain("Two earlier attempts are excluded. A first run stopped after one execution, which failed with HTTP 503. "
+                 "A separate partial set covered 10 of the 20 executions on older tool code with a retrying adapter: "
+                 "8 passed and 2 failed with HTTP 503. It remains on the agent-evaluation branch. The results here come "
+                 "from the one set that completed all 20 executions on a single code version.")
 
 
 def reviewed_agent_results(report, rows, traces, manual_seconds):
@@ -644,23 +715,11 @@ def reviewed_agent_results(report, rows, traces, manual_seconds):
                  f"Reported token usage totalled {sum(token_usage):,} across {len(token_usage)} executions with usage.")
     report.table(["Case", "Run", "Grade", "Seconds", "Tokens", "Review note"], [
         (row["case_id"], row["repetition"], row["pass_fail"], row["duration_seconds"], row["total_tokens"] or "Unavailable",
-         shorten(row["review_notes"], 115)) for row in rows
-    ], [1.12, .43, .62, .59, .73, 2], numeric=(1, 3, 4), tight=True)
-    grouped = {}
-    for row in rows:
-        grouped.setdefault(row["case_id"], []).append(row)
-    repeated = [(case_id, cases) for case_id, cases in grouped.items() if len(cases) > 1]
-    report.plain("Repeat grades  |  " + " · ".join(f"{name} ({', '.join(row['pass_fail'] for row in cases)})"
-                                                    for name, cases in repeated) + ".", "small")
-    disagreements = [name for name, cases in repeated if len({row["pass_fail"] for row in cases}) > 1]
-    if disagreements:
-        report.plain(f"Repeated outcomes differed on {', '.join(disagreements)}. The review notes identify the "
-                     "conditions that failed and the trace references support comparison with the passing runs.", "small")
-    else:
-        report.plain("Grades agreed within each repeated case. The full trace lines preserve tool choice and wording "
-                     "differences between individual runs.", "small")
+         shorten(row["review_notes"], 170)) for row in rows
+    ], [.72, .36, .48, .6, .8, 3.1], numeric=(1, 3, 4), tight=True)
+    evaluation_conditions(report, rows, traces)
 
-    report.heading("04  /  AGENT BEHAVIOUR", "A dependent question and a failure")
+    report.heading("04  /  AGENT BEHAVIOUR", "A dependent question and the app controls")
     worked = next(((row, trace) for row, trace in zip(rows, traces)
                    if row["case_id"] == "model-03" and row["pass_fail"] == "pass"), None)
     if worked:
@@ -692,9 +751,10 @@ def reviewed_agent_results(report, rows, traces, manual_seconds):
                      f"The result was {error['code']}. {error['message']}")
         report.plain("Outcome  |  " + shorten(trace["answer"] or row["review_notes"], 340), "small")
     else:
-        report.plain("No live tool failure was recorded. The offline INVALID_SPLIT case described above demonstrates the error envelope.")
-    manual_comparison(report, manual_seconds)
-    report.plain(f"Sources  |  {TRACE_NAME}, agent_results.csv, submission/agent_tests.json", "small")
+        report.plain("No live tool call returned an error. The offline INVALID_SPLIT case described above shows the error format.")
+    manual_comparison(report, manual_seconds, rows)
+    report.plain(f"Sources  |  In submission/: {TRACE_NAME}, agent_results.csv, quota_interruptions.jsonl, "
+                 "ui_comparison.json, agent_tests.json. Script: scripts/measure_comparison.py", "small")
 
 
 def limitations(report):
