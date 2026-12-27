@@ -685,8 +685,8 @@ def evaluation_conditions(report, rows, traces):
                  "Offline checks confirm that the tool rejects such a request.")
     interruptions = (ROOT / "submission/quota_interruptions.jsonl").read_text(encoding="utf-8").splitlines()
     report.plain(f"The free tier allowed 20 requests per day for this model, and one question can use several. HTTP 429 "
-                 f"interruptions recorded: {len(interruptions)}, before group-01 run 1. This is saved "
-                 "separately and is not graded.")
+                 f"paused the runner before group-01 run 1. The quota log holds {len(interruptions)} such record, kept "
+                 "separate from the graded executions.")
     report.subhead("How the 20 executions were collected")
     dates = [trace["started_at_utc"][:10] for trace in traces]
     first_day = dates.count(dates[0])
@@ -710,13 +710,12 @@ def reviewed_agent_results(report, rows, traces, manual_seconds):
     completed = sum(row["controller_status"] == "answered" for row in rows)
     durations = [float(row["duration_seconds"]) for row in rows]
     token_usage = [int(row["total_tokens"]) for row in rows if row["total_tokens"]]
-    report.plain(f"{counts['pass']} of {len(rows)} executions passed the reference checks. The controller returned "
-                 f"answers for {completed} executions. Median completion time was {median(durations):.2f} seconds. "
-                 f"Reported token usage totalled {sum(token_usage):,} across {len(token_usage)} executions with usage.")
+    report.plain(f"{counts['pass']} of {len(rows)} executions passed the reference checks. {completed} returned an answer. "
+                 f"Median time was {median(durations):.2f} seconds. Reported usage totalled {sum(token_usage):,} tokens.")
     report.table(["Case", "Run", "Grade", "Seconds", "Tokens", "Review note"], [
         (row["case_id"], row["repetition"], row["pass_fail"], row["duration_seconds"], row["total_tokens"] or "Unavailable",
          shorten(row["review_notes"], 170)) for row in rows
-    ], [.72, .36, .48, .6, .8, 3.1], numeric=(1, 3, 4), tight=True)
+    ], [.68, .34, .44, .6, .8, 3.4], numeric=(1, 3, 4), tight=True)
     evaluation_conditions(report, rows, traces)
 
     report.heading("04  /  AGENT BEHAVIOUR", "A dependent question and the app controls")
