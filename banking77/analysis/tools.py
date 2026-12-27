@@ -27,6 +27,16 @@ def object_schema(properties, required):
             "additionalProperties": False}
 
 
+def largest_confusions(metrics):
+    """Find the off-diagonal confusion pairs tied for the largest count, so the model need not scan the matrix."""
+    order, matrix = metrics["category_order"], metrics["confusion_matrix"]
+    pairs = [(count, order[i], order[j]) for i, row in enumerate(matrix) for j, count in enumerate(row) if i != j]
+    largest = max((count for count, _, _ in pairs), default=0)
+    return {"count": largest, "n": metrics["n"],
+            "pairs": [{"true_intent": recorded, "predicted_intent": predicted}
+                      for count, recorded, predicted in pairs if largest > 0 and count == largest]}
+
+
 def choice_schema(values, kind="string"):
     return {"type": kind, "enum": list(values)}
 
@@ -86,7 +96,9 @@ class AnalysisTools:
              "parameters": object_schema({"text": {"type": "string", "minLength": 1,
                                                    "maxLength": 20000, "pattern": r"\S"}}, ["text"])},
             {"name": "get_metrics",
-             "description": "Read saved scores, category order, confusion counts, and available confidence and review results.",
+             "description": "Read saved scores, category order, confusion counts, and available confidence and review results. "
+                            "largest_confusions lists every recorded/predicted pair tied for the largest off-diagonal count, "
+                            "using the category IDs that find_examples accepts.",
              "parameters": object_schema({"split": split, "model_id": model}, ["model_id", "split"])},
             {"name": "get_cluster",
              "description": "Inspect one saved seed-0 fit group, its representatives and grouping quality.",
@@ -168,7 +180,7 @@ class AnalysisTools:
         if (result["model_id"], result["split"], result["run_id"], result["category_order"]) != (
                 model_id, split, self._model_run(model_id, split), self.categories):
             raise ToolError("INVALID_ARTIFACT", "The saved metrics do not match the requested model and subset.")
-        return result
+        return {**result, "largest_confusions": largest_confusions(result)}
 
     def get_cluster(self, method, k, cluster_id):
         self._validate("get_cluster", {"method": method, "k": k, "cluster_id": cluster_id})

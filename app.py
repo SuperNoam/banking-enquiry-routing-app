@@ -411,6 +411,10 @@ def analysis_agent(_cfg, _names):
         st.error(trace["error"]["message"])
     else:
         st.text(trace["answer"])
+        unsupported = trace.get("unsupported_source_ids") or []
+        if unsupported:
+            st.warning("The answer cites source IDs that no tool returned, so they may be invented: "
+                       + ", ".join(unsupported) + ". Check them against the predictions file before using them.")
 
     evidence = trace["evidence"]
     if evidence["run_ids"] or evidence["source_ids"]:
