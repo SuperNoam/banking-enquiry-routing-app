@@ -29,6 +29,7 @@ from reportlab.platypus import (CondPageBreak, Image, KeepTogether, Paragraph, S
 from banking77.app_data import METHOD_NAMES, SPLIT_NAMES, percent, representatives, table, threshold_table
 from banking77.common import ROOT, digest, read_json
 from banking77.data import DEVELOPMENT_SPLITS, load_intents
+from banking77.group_snapshot import GroupSnapshot
 from scripts.evaluate_agent import TRACE_NAME, load_reviewed_results
 
 NAVY = "#152B42"
@@ -224,8 +225,9 @@ def application_design(report, cfg, has_evaluation, code_baseline):
     report.table(["Screen", "Manager task"], [
         ("Data overview", "Filter development messages by subset and subject. Inspect counts, text lengths, "
                           "exclusions and source rows."),
-        ("Route an enquiry", "Paste a new enquiry. Display all 12 adjusted probabilities, top three categories, "
-                             "confidence, review status and model ID. Export the result."),
+        ("Route an enquiry", "The encoder accepts up to 256 tokens including both markers. Longer inputs require "
+                             "shortening. Show all 12 adjusted probabilities, top three, confidence, review status "
+                             "and model ID. Export the result as CSV."),
         ("Explore request groups", "Browse seed-0 groups and their representative messages. Inspect stability "
                                     "and association with the recorded labels."),
         ("Compare models", "Inspect scores, errors, confusion counts, calibration, review outcomes and the paired bootstrap."),
@@ -249,6 +251,8 @@ def application_design(report, cfg, has_evaluation, code_baseline):
          "Returns {ok: true, data} or {ok: false, error} for every call."),
         ("banking77/analysis/agent.py\nllm_client.py", "Bounded question loop and provider adapter (Gemini or OpenAI).",
          "AnalysisAgent answers one question and returns the answer, evidence IDs and trace."),
+        ("banking77/group_snapshot.py", "Keep the fit groups used for each evaluation.",
+         "Reads and verifies the saved group files. Adds the version to displayed and exported run IDs."),
         ("checks/", "Offline pytest suites.", "Splits, probabilities, scores, screens, exports, tools and controller."),
     ], [1.45, 2.05, 2.2], tight=True)
     report.subhead("Why the app loads saved results")
@@ -265,7 +269,7 @@ def application_design(report, cfg, has_evaluation, code_baseline):
                  "partitions through a registry of five validated functions. Giving the model a general table "
                  "reader would make the test-access restriction harder to enforce and tool results harder to audit. "
                  "The API adapter handles provider messages and the controller links each tool output to its request ID.")
-    report.plain(f"Saved statistical run {cfg['run_id']}  |  Code baseline {code_baseline}", "small")
+    report.plain(f"Saved statistical run {cfg['run_id']}  |  Original submission {code_baseline}", "small")
 
 
 def data_and_methods(report, cfg, names, official, audit, selection, overlap):
@@ -291,9 +295,8 @@ def data_and_methods(report, cfg, names, official, audit, selection, overlap):
     report.subhead("Grouping and exclusions")
     report.plain(f"The {audit['retained_train_rows']:,} retained development rows were split by category near "
                  f"70/15/15 using seed {audit['seed']}. Text was lowercased and whitespace collapsed to group "
-                 f"duplicates. {audit['duplicate_groups_retained']} repeated groups containing "
-                 f"{audit['messages_in_duplicate_groups']} rows were kept together. "
-                 f"{audit['conflicting_rows_excluded']} rows had to be excluded for conflicting labels.")
+                 f"duplicates. The {audit['duplicate_groups_retained']} pairs stayed together within subsets, "
+                 f"one in fit and one in calibration. Rows excluded for conflicting labels: {audit['conflicting_rows_excluded']}.")
     report.plain("Fit data supplies all fitted features and classifiers. Selection chooses C and the routing model. "
                  "Calibration chooses the temperature and review rule. The official test subset is scored after "
                  "those decisions are frozen. The overlap audit found "
@@ -514,7 +517,9 @@ def confidence_results(report, cfg, metrics, calibration, bootstrap, predictions
                  "results/bootstrap_samples.csv", "small")
 
 
-def grouping_results(report, names, fit, assignments, quality, shuffles):
+def grouping_results(report, names, snapshot):
+    fit, assignments = snapshot.fit, snapshot.assignments
+    quality, shuffles = snapshot.quality, snapshot.shuffles
     report.heading("03  /  RESULTS", "Stability and category association")
     report.plain("Section 2 defines ARI, category entropy H(Y) and mutual information I(G;Y) and works through one "
                  "MI term. The table reports all six seed-0 settings on the 1,117 fit messages.")
@@ -529,7 +534,7 @@ def grouping_results(report, names, fit, assignments, quality, shuffles):
     report.callout("<b>Default grouping.</b> K-means with 18 groups has the highest mean ARI (0.8722) and observed "
                    "MI (2.0369 nats). The saved rule maximises mean ARI + 0.15 × MI/H(Y) − 0.005 × |k−12|. "
                    "Delivery and cash shortfalls form clear groups, while transfer timing still spans recorded labels.")
-    default_key = "kmeans_k18_seed0"
+    default_key = f"kmeans_k18_seed0@{snapshot.version}"
     reference = shuffles[shuffles.run_id.eq(default_key)].mutual_information
     observed = quality[quality.run_id.eq(default_key)].iloc[0].mutual_information
     figure, axis = plt.subplots(figsize=(7, 2.2), layout="constrained")
@@ -540,8 +545,8 @@ def grouping_results(report, names, fit, assignments, quality, shuffles):
     axis.tick_params(labelsize=8)
     axis.legend(loc="upper center", fontsize=8, frameon=False)
     report.figure(figure, "Figure 2. Default K-means grouping against its fixed-group label-shuffle reference.", 132)
-    report.plain("Sources  |  results/clusters.csv, results/clustering_results.csv, results/clustering_shuffles.csv, "
-                 "results/grouping_default.json", "small")
+    report.plain(f"Group snapshot {snapshot.version}  |  clusters.csv, clustering_results.csv, "
+                 "clustering_shuffles.csv and fit.csv. The submitted evaluation keeps these in submission/groups/.", "small")
 
     report.heading("03  /  RESULTS", "K-means group examples")
     report.plain("Each listed group uses the saved seed-0 assignment. The representative is the closest saved "
@@ -560,8 +565,8 @@ def grouping_results(report, names, fit, assignments, quality, shuffles):
     report.plain("Gaussian mixture k=12 has mean ARI 0.7066. Its group 10 includes 60 Failed transfer, 48 Pending "
                  "transfer and 17 Transfer not received messages. The broad question “My transfer isn't in” helps "
                  "explain the mixture. Browse group sizes and category counts before drawing conclusions from one example.")
-    report.plain("Source texts and IDs  |  data/development/fit.csv. Full representative lists and grouping quality "
-                 "are available in Explore request groups.", "small")
+    report.plain("Source texts and assignments  |  In Explore request groups, choose Submitted evaluation. "
+                 "Trace 15 refers to group 0 in the six-component Gaussian mixture shown above.", "small")
 
 
 def group_table(report, names, fit, assignments, method):
@@ -700,29 +705,26 @@ def evaluation_conditions(report, rows, traces):
                  [.8, .6, 2, 1.7], numeric=(1,), tight=True)
     report.plain("Answered repeats used the same tools in the same order and reported the same facts. Wording, optional "
                  "detail and completion time varied. Three repeats per case cannot estimate a reliable failure rate.")
-    report.plain("No unsupported claims were found. Each number, text and source ID in the 18 answers was checked against "
-                 "the reference, the supplied settings and the tool results in its trace.")
+    for row in rows:
+        if row["controller_status"] == "answered" and row["pass_fail"] == "fail":
+            report.plain(f"Unsupported claim in {row['case_id']}. {row['review_notes']}")
     report.subhead("Service failures")
     failed = [row for row in rows if row["controller_status"] == "failed"]
     report.plain(f"{len(failed)} executions ({', '.join(row['case_id'] + ' run ' + row['repetition'] for row in failed)}) "
                  "ended with HTTP 503 before any model reply or tool call. They are kept as failures. invalid-02 runs "
                  "once, so the agent's response to a group number outside the valid range was not observed live. "
                  "Offline checks confirm that the tool rejects such a request.")
-    interruptions = (ROOT / "submission/quota_interruptions.jsonl").read_text(encoding="utf-8").splitlines()
-    report.plain(f"The free tier allowed 20 requests per day for this model, and one question can use several. HTTP 429 "
-                 f"paused the runner before group-01 run 1. The quota log holds {len(interruptions)} such record, kept "
-                 "separate from the graded executions.")
+    report.plain("The daily quota paused the runner before group-01. The HTTP 429 interruption is recorded "
+                 "separately from the 20 graded runs.")
     report.subhead("How the 20 executions were collected")
     dates = [trace["started_at_utc"][:10] for trace in traces]
     first_day = dates.count(dates[0])
     report.plain(f"Executions 1 to {first_day} ran on {dates[0]} and executions {first_day + 1} to {len(rows)} resumed on "
                  f"{dates[-1]} after the quota reset. All used the same model, prompt, plan and agent code (commit "
                  "21170bc), including the largest_confusions field and the check for source IDs that no tool returned. "
-                 "The check flagged no answers.")
-    report.plain("The adapter had no automatic retry during these executions. Because both failures were HTTP 503, "
-                 "a retry after 1 and 3 seconds was added afterwards and tested with mocked responses. The check for "
-                 "unrecognised categories in get_data_summary was also merged afterwards. It does not change results on "
-                 "the saved data. The live questions were not rerun, so the benefit of the retry is unmeasured.")
+                 "No answer cited an unknown source ID. This check cannot verify counts.")
+    report.plain("The evaluation predates automatic retries. The grades reflect an offline review of the original "
+                 "answers. The traces retain the exact calls, results and run IDs recorded at the time.")
     report.plain("An earlier start on 21 December is not counted. It stopped after one execution, which failed with HTTP "
                  "503, and the evaluation was then started again from the first question.")
 
@@ -877,8 +879,8 @@ def main():
     test_details(report, cfg, names, table("results/per_category.csv"), table("results/confusion.csv"))
     confidence_results(report, cfg, metrics, table("results/calibration.csv"), table("results/bootstrap.csv").iloc[0],
                        table("results/predictions.csv"))
-    grouping_results(report, names, table("data/development/fit.csv"), table("results/clusters.csv"),
-                     table("results/clustering_results.csv"), table("results/clustering_shuffles.csv"))
+    snapshot = GroupSnapshot.load(args.evaluation, plan) if evaluation else GroupSnapshot()
+    grouping_results(report, names, snapshot)
     agent_description(report, reference, evaluation is not None)
     if evaluation:
         reviewed_agent_results(report, rows, traces, args.manual_seconds)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cached_property
 from pathlib import Path
 
 import pandas as pd
@@ -9,8 +10,9 @@ from jsonschema import Draft202012Validator
 
 from banking77.app_data import category_counts, representatives
 from banking77.common import ROOT, clean, read_json
-from banking77.data import DEVELOPMENT_SPLITS, load_intents
-from banking77.models import Router
+from banking77.data import DEVELOPMENT_SPLITS, duplicate_counts, load_intents
+from banking77.group_snapshot import GroupSnapshot
+from banking77.models import EnquiryTooLong, Router
 
 GROUP_FILTERS = ("method", "k", "cluster_id")
 SOURCE_COLUMNS = ["source_id", "text", "source_file", "source_csv_line"]
@@ -42,8 +44,9 @@ def choice_schema(values, kind="string"):
 
 
 class AnalysisTools:
-    def __init__(self, root=ROOT):
+    def __init__(self, root=ROOT, *, groups=None):
         self.root = Path(root)
+        self._groups = groups
         self.config = read_json(self.root / "config/config.json")
         self.categories = self.config["category_order"]
         self.names = load_intents(self.root / "config/intents.json")["label_to_display"]
@@ -89,10 +92,13 @@ class AnalysisTools:
         )
         return [
             {"name": "get_data_summary",
-             "description": "Read counts, text lengths, and the duplicate audit for a saved development subset.",
+             "description": "Read subset counts and text lengths. Report duplicate counts separately. "
+                            "subset_audit covers only the requested split. training_audit covers all three "
+                            "development splits together, including the overall pre-split exclusions.",
              "parameters": object_schema({"split": split}, ["split"])},
             {"name": "predict_enquiry",
-             "description": "Classify supplied text as a new enquiry using the saved Route model and review rule.",
+             "description": "Classify the complete enquiry using the saved Route model and review rule. "
+                            "If it exceeds the token limit, ask the manager to shorten it. Never trim it yourself.",
              "parameters": object_schema({"text": {"type": "string", "minLength": 1,
                                                    "maxLength": 20000, "pattern": r"\S"}}, ["text"])},
             {"name": "get_metrics",
@@ -101,7 +107,8 @@ class AnalysisTools:
                             "using the category IDs that find_examples accepts.",
              "parameters": object_schema({"split": split, "model_id": model}, ["model_id", "split"])},
             {"name": "get_cluster",
-             "description": "Inspect one saved seed-0 fit group, its representatives and grouping quality.",
+             "description": "Inspect one saved seed-0 fit group, its representatives and grouping quality. "
+                            "Cite the full run ID including its @version.",
              "parameters": object_schema(group, list(GROUP_FILTERS))},
             {"name": "find_examples",
              "description": "Find development messages matching every supplied filter. Returns at most five examples.",
@@ -142,14 +149,9 @@ class AnalysisTools:
     def _data_run(self, split):
         return f"{self.settings['run_id']}:data:{split}"
 
-    def _group_run(self, method, k):
-        assignments = self._partition("results/clusters.csv", "fit")
-        rows = assignments[assignments.method.eq(method) & assignments.k.eq(k) & assignments.seed.eq(0)]
-        if rows.empty:
-            raise ToolError("RESULT_UNAVAILABLE", "The requested seed-0 grouping run is unavailable.")
-        if not rows.run_id.eq(f"{method}_k{k}_seed0").all():
-            raise ToolError("INVALID_ARTIFACT", "The saved assignments do not match the requested grouping run.")
-        return rows
+    @cached_property
+    def groups(self):
+        return self._groups if self._groups is not None else GroupSnapshot(self.root)
 
     def get_data_summary(self, split):
         self._validate("get_data_summary", {"split": split})
@@ -165,9 +167,14 @@ class AnalysisTools:
             "split": split, "run_id": self._data_run(split), "n": len(rows),
             "category_counts": rows.category.value_counts().reindex(self.categories, fill_value=0).to_dict(),
             "text_lengths": lengths,
-            "training_audit": {key: audit[key] for key in ["duplicate_groups_retained",
-                               "messages_in_duplicate_groups", "extra_duplicate_instances",
-                               "conflicting_groups_excluded", "conflicting_rows_excluded"]},
+            "subset_audit": {"scope": split, "n": len(rows), **duplicate_counts(rows)},
+            "training_audit": {
+                "scope": "all development subsets (fit, selection, calibration)",
+                "n": audit["retained_train_rows"],
+                **{key: audit[key] for key in ("duplicate_groups_retained", "messages_in_duplicate_groups",
+                                              "extra_duplicate_instances", "conflicting_groups_excluded",
+                                              "conflicting_rows_excluded")},
+            },
         })
 
     def get_router(self):
@@ -178,7 +185,10 @@ class AnalysisTools:
 
     def predict_enquiry(self, text):
         self._validate("predict_enquiry", {"text": text})
-        return self.get_router().predict(text)
+        try:
+            return self.get_router().predict(text)
+        except EnquiryTooLong as error:
+            raise ToolError("ENQUIRY_TOO_LONG", str(error)) from error
 
     def get_metrics(self, model_id, split):
         self._validate("get_metrics", {"model_id": model_id, "split": split})
@@ -191,15 +201,14 @@ class AnalysisTools:
     def get_cluster(self, method, k, cluster_id):
         self._validate("get_cluster", {"method": method, "k": k, "cluster_id": cluster_id})
         self._validate_group(k, cluster_id)
-        run = self._group_run(method, k)
-        run_id = f"{method}_k{k}_seed0"
-        quality = self._csv("results/clustering_results.csv")
+        run = self.groups.run(f"{method}_k{k}_seed0")
+        run_id = run.run_id.iloc[0]
+        quality = self.groups.quality
         quality = quality[quality.method.eq(method) & quality.k.eq(k) & quality.run_id.eq(run_id)]
         if len(quality) != 1:
             raise ToolError("RESULT_UNAVAILABLE", "The requested grouping quality results are unavailable.")
         members = run[run.cluster_id.eq(cluster_id)]
-        fit = self._partition("data/development/fit.csv", "fit")
-        examples = representatives(fit, run, method, k, cluster_id)
+        examples = representatives(self.groups.fit, run, method, k, cluster_id)
         if examples.text.isna().any():
             raise ToolError("INVALID_ARTIFACT", "A group representative is missing from the fit subset.")
         counts = category_counts(members, self.categories, self.names)
@@ -226,7 +235,7 @@ class AnalysisTools:
             self._validate_group(group_filters["k"], group_filters["cluster_id"])
 
         if model_id is None:
-            rows = self._partition(f"data/development/{split}.csv", split)
+            rows = self.groups.fit if group_filters else self._partition(f"data/development/{split}.csv", split)
             columns = SOURCE_COLUMNS + ["category"]
             run_ids = [self._data_run(split)]
         else:
@@ -243,9 +252,9 @@ class AnalysisTools:
                 rows = rows[rows[key].eq(value)]
         if group_filters:
             method, k, cluster_id = (group_filters[key] for key in GROUP_FILTERS)
-            grouping = self._group_run(method, k)
+            grouping = self.groups.run(f"{method}_k{k}_seed0")
             rows = rows[rows.source_id.isin(grouping[grouping.cluster_id.eq(cluster_id)].source_id)]
-            run_ids.append(f"{method}_k{k}_seed0")
+            run_ids.append(grouping.run_id.iloc[0])
 
         examples = rows.sort_values("source_id").head(limit)[columns].to_dict("records")
         return clean({"split": split, "model_id": model_id, "filters": filters,

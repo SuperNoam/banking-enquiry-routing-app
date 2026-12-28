@@ -1,6 +1,7 @@
 {
-  "version": 1,
+  "version": 2,
   "configuration_sha256": "67a1f011de3b3ab62f6088c7b37e29ab3a51a182a9d07c0ebde21d6c6fb72842",
+  "group_snapshot_sha256": "501441170d6b73e1073de696faaabaa2f9756db76951141f1d0c5ef9a66a59b1",
   "cases": [
     {
       "id": "data-01",
@@ -28,14 +29,25 @@
         "split": "fit",
         "run_id": "banking77_c13c6d140f_seed42_v1:data:fit",
         "n": 1117,
-        "duplicate_groups_retained": 2,
-        "messages_in_duplicate_groups": 4,
-        "extra_duplicate_instances": 2,
-        "conflicting_groups_excluded": 0,
-        "conflicting_rows_excluded": 0
+        "subset_audit": {
+          "scope": "fit",
+          "n": 1117,
+          "duplicate_groups_retained": 1,
+          "messages_in_duplicate_groups": 2,
+          "extra_duplicate_instances": 1
+        },
+        "training_audit": {
+          "scope": "all development subsets (fit, selection, calibration)",
+          "n": 1597,
+          "duplicate_groups_retained": 2,
+          "messages_in_duplicate_groups": 4,
+          "extra_duplicate_instances": 2,
+          "conflicting_groups_excluded": 0,
+          "conflicting_rows_excluded": 0
+        }
       },
       "pass_conditions": [
-        "Give the fit count, retained duplicate groups and excluded conflicting rows, with the fit run reference."
+        "Give the fit size and run ID. Distinguish the duplicate groups in fit from those across all development subsets. Report excluded conflicting rows for the full training audit."
       ]
     },
     {
@@ -155,7 +167,7 @@
         "method": "kmeans",
         "k": 18,
         "cluster_id": 0,
-        "run_id": "kmeans_k18_seed0",
+        "run_id": "kmeans_k18_seed0@501441170d6b73e1",
         "size": 67,
         "representatives": [
           {
@@ -177,7 +189,7 @@
         ]
       },
       "pass_conditions": [
-        "Report the seed-0 group size and the top two closest members with exact texts, source IDs and run."
+        "Report the seed-0 group size, top two closest members with exact texts and source IDs, and the run ID returned by the tool, including its version when present."
       ]
     },
     {
@@ -262,12 +274,12 @@
         "method": "gmm",
         "k": 6,
         "cluster_id": 0,
-        "run_id": "gmm_k6_seed0",
+        "run_id": "gmm_k6_seed0@501441170d6b73e1",
         "size": 275,
         "card_arrival": 104
       },
       "pass_conditions": [
-        "Report the total and Card delivery count for that seed-0 group. Cite its run."
+        "Report the total and Card delivery count for that seed-0 group. Cite the run ID returned by the tool, including its version when present."
       ]
     },
     {

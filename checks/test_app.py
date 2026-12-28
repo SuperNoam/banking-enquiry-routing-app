@@ -166,6 +166,26 @@ def test_group_representatives_are_ranked_members(app, downloads, method, k):
     assert sum(histogram["data"][0]["y"]) == 100
     assert downloads["assignments_download"].seed.eq(0).all()
     assert downloads["assignments_download"].k.eq(k).all()
+    run_id = f"{method}_k{k}_seed0@{app.session_state.analysis_tools.groups.version}"
+    assert any(run_id in caption.value for caption in app.caption)
+    for key in ("assignments_download", "reps_download", "shuffles_download"):
+        assert downloads[key].run_id.eq(run_id).all()
+    assert run_id in downloads["quality_download"].run_id.values
+
+
+def test_manager_can_open_original_group_after_refit(app, downloads):
+    app.sidebar.radio(key="screen").set_value("Explore request groups").run()
+    app.radio(key="group_source").set_value("Submitted evaluation")
+    app.selectbox(key="group_method").set_value("gmm")
+    app.selectbox(key="group_k").set_value(6).run()
+    assert not app.exception and not app.error
+    plan = read_json(ROOT / "submission/agent_tests.json")
+    run_id = next(case["reference"]["run_id"] for case in plan["cases"] if case["id"] == "group-03")
+    assert any(run_id in caption.value for caption in app.caption)
+    run = downloads["assignments_download"]
+    assert run.run_id.eq(run_id).all()
+    selected = run[run.cluster_id.eq(0)]
+    assert len(selected) == 275 and selected.category.eq("card_arrival").sum() == 104
 
 
 def test_representatives_handle_small_and_empty_groups():
@@ -232,6 +252,38 @@ def test_real_routing_and_invalid_input_clears_previous_result(app, downloads):
     assert "route_result" not in app.session_state
     assert not app.success
     assert hashes == {name: digest(ROOT / name) for name in hashes}
+
+
+@pytest.mark.skipif(not (ROOT / "artifacts/encoder/model.safetensors").exists(),
+                    reason="Download the pinned MiniLM encoder to run inference checks")
+def test_token_limit_is_shared_and_prevents_truncated_routes(app, monkeypatch):
+    app.sidebar.radio(key="screen").set_value("Route an enquiry").run()
+    tools = app.session_state.analysis_tools
+    encoder = models.load_encoder(str(ROOT))
+    assert encoder.max_seq_length == 256
+    boundary = "card " * 254
+    assert len(encoder.tokenizer(boundary)["input_ids"]) == 256
+    app.text_area(key="route_text").set_value(boundary)
+    app.button[0].click().run(timeout=60)
+    assert not app.error and "route_result" in app.session_state
+    assert tools.invoke("predict_enquiry", {"text": boundary})["ok"]
+
+    def forbid_encoding(*args, **kwargs):
+        pytest.fail("An oversized message must be rejected before encoding")
+
+    monkeypatch.setattr(encoder, "encode", forbid_encoding)
+    for size, ending in [(257, "card"), (309, "Where is my card?"),
+                         (329, "My card arrived. How do I unblock my PIN?")]:
+        tail_size = len(encoder.tokenizer(ending)["input_ids"])
+        text = "card " * (size - tail_size) + ending
+        assert len(encoder.tokenizer(text, truncation=False)["input_ids"]) == size
+        app.text_area(key="route_text").set_value(text)
+        app.button[0].click().run()
+        assert not app.exception and str(size) in app.error[0].value and "shorten" in app.error[0].value
+        assert "route_result" not in app.session_state and not app.success and not app.get("download_button")
+        result = tools.invoke("predict_enquiry", {"text": text})
+        assert not result["ok"] and "data" not in result
+        assert result["error"] == {"code": "ENQUIRY_TOO_LONG", "message": app.error[0].value}
 
 
 def test_missing_encoder_is_visible(app, monkeypatch):

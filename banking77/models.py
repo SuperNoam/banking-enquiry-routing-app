@@ -101,6 +101,10 @@ def encode(texts, root=ROOT):
                           show_progress_bar=False, convert_to_numpy=True)
 
 
+class EnquiryTooLong(ValueError):
+    """The encoder would truncate this enquiry before classification."""
+
+
 class Router:
     """Read saved artifacts only. Inference never fits any model."""
     def __init__(self, root=ROOT):
@@ -113,10 +117,23 @@ class Router:
         if not isinstance(text, str) or not text.strip():
             raise ValueError("Enter a nonempty enquiry")
         if len(text) > 20000:
-            raise ValueError("Enquiry exceeds 20,000 characters")
+            raise ValueError("Enquiry exceeds 20,000 characters. Please shorten it before routing.")
         chosen = self.config["chosen_method"]
-        features = (self.bundle["tfidf_vectorizer"].transform([text]) if chosen == "tfidf"
-                    else encode([text], self.root))
+        if chosen == "tfidf":
+            features = self.bundle["tfidf_vectorizer"].transform([text])
+        else:
+            encoder = load_encoder(str(self.root))
+            # SentenceTransformer.encode silently truncates. Count both boundary markers
+            # using the same tokenizer, before any truncation, embedding or prediction.
+            tokens = encoder.tokenizer(text.strip(), add_special_tokens=True, truncation=False,
+                                       verbose=False)["input_ids"]
+            if len(tokens) > encoder.max_seq_length:
+                raise EnquiryTooLong(
+                    f"This enquiry uses {len(tokens):,} tokens including start and end markers. "
+                    f"The encoder accepts up to {encoder.max_seq_length} tokens. "
+                    "Please shorten the enquiry before routing."
+                )
+            features = encode([text], self.root)
         model = self.bundle[chosen]
         p = probabilities(model.decision_function(features), self.config["temperature"])[0]
         order = np.argsort(-p, kind="stable")

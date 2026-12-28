@@ -17,6 +17,7 @@ from banking77.analysis import llm_client
 from banking77.analysis import tools as agent_tools
 from banking77.analysis.agent import AnalysisAgent
 from banking77.common import ROOT, read_json
+from banking77.group_snapshot import GroupSnapshot
 from scripts.evaluate_agent import (PLAN_PATH, RESULTS_NAME, TRACE_NAME, build_plan, check_results,
                             execution_plan, mistake_reference, run_evaluation)
 from banking77.analysis.llm_client import (APISettings, DEFAULT_MODEL, GEMINI_BASE_URL, GEMINI_DEFAULT_MODEL, GeminiClient,
@@ -71,6 +72,27 @@ def test_registry_schemas_and_saved_counts(tools):
     assert data["training_audit"]["duplicate_groups_retained"] == 2
     assert data["text_lengths"]["characters"]["max"] >= data["text_lengths"]["words"]["max"]
     json.dumps(data, allow_nan=False)
+
+
+@pytest.mark.parametrize("split,n,pairs", [
+    ("fit", 1117, [["train_01246", "train_01290"]]),
+    ("selection", 240, []),
+    ("calibration", 240, [["train_01710", "train_01724"]]),
+])
+def test_duplicate_counts_have_distinct_scopes(tools, split, n, pairs):
+    summary = tools.invoke("get_data_summary", {"split": split})["data"]
+    rows = pd.read_csv(ROOT / f"data/development/{split}.csv")
+    normalized = rows.text.str.lower().str.split().str.join(" ")
+    groups = rows.groupby(normalized).source_id.agg(list)
+    assert [ids for ids in groups if len(ids) > 1] == pairs
+    assert summary["n"] == n
+    assert summary["subset_audit"] == {
+        "scope": split, "n": n, "duplicate_groups_retained": len(pairs),
+        "messages_in_duplicate_groups": 2 * len(pairs), "extra_duplicate_instances": len(pairs),
+    }
+    overall = summary["training_audit"]
+    assert "all development" in overall["scope"]
+    assert (overall["n"], overall["duplicate_groups_retained"], overall["conflicting_rows_excluded"]) == (1597, 2, 0)
 
 
 @pytest.mark.parametrize(("name", "arguments", "code"), [
@@ -148,7 +170,8 @@ def test_metrics_match_id_and_missing_artifact_is_reported(tools, monkeypatch):
     assert tools.invoke("get_metrics", args)["error"]["code"] == "RESULT_UNAVAILABLE"
 
 
-def test_fit_group_examples_support_combined_filters(tools):
+def test_fit_group_examples_support_combined_filters():
+    tools = AnalysisTools(groups=GroupSnapshot.load(PLAN_PATH.parent, read_json(PLAN_PATH)))
     group = tools.get_cluster("kmeans", 18, 0)
     assert group["size"] == 67 and group["category_counts"]["card_arrival"] == 65
     assert group["quality"]["shuffle_count"] == 100
@@ -156,7 +179,7 @@ def test_fit_group_examples_support_combined_filters(tools):
     filters = {"method": "kmeans", "k": 18, "cluster_id": 0, "model_id": tools.model_ids["route"],
                "true_intent": "card_arrival", "predicted_intent": "card_arrival"}
     examples = tools.find_examples("fit", filters, 2)
-    clusters = pd.read_csv(ROOT / "results/clusters.csv")
+    clusters = pd.read_csv(PLAN_PATH.parent / "groups/clusters.csv")
     members = set(clusters.loc[clusters.run_id.eq("kmeans_k18_seed0") & clusters.cluster_id.eq(0), "source_id"])
     predictions = pd.read_csv(ROOT / "results/development/fit/predictions.csv").set_index(["source_id", "model_id"])
     assert len(examples["examples"]) == 2
@@ -166,7 +189,8 @@ def test_fit_group_examples_support_combined_filters(tools):
         for column in ("text", "true_intent", "predicted_intent", "confidence"):
             assert row[column] == expected[column]
         assert row["true_intent"] == row["predicted_intent"] == "card_arrival"
-    assert "kmeans_k18_seed0" in examples["run_ids"]
+    assert group["run_id"] == group["quality"]["run_id"] == f"kmeans_k18_seed0@{tools.groups.version}"
+    assert group["run_id"] in examples["run_ids"]
 
 
 def test_source_text_cannot_request_tools(tools, monkeypatch):
@@ -513,14 +537,53 @@ def test_streamlit_ask_button_runs_only_on_submit_and_shows_trace(monkeypatch, t
 
 
 def test_evaluation_plan_is_current_and_zero_mistake_case_works(tools):
-    plan = build_plan(tools)
-    assert plan == read_json(PLAN_PATH)
+    submitted = read_json(PLAN_PATH)
+    snapshot = GroupSnapshot.load(PLAN_PATH.parent, submitted)
+    plan = build_plan(AnalysisTools(groups=snapshot))
+    assert plan == submitted
     assert set(Counter(case["group"] for case in plan["cases"]).values()) == {3}
     assert len(plan["cases"]) == 12 and len(execution_plan(plan)) == 20
     assert sum(case["repetitions"] == 3 for case in plan["cases"]) == 4
     perfect = tools.get_metrics(tools.model_ids["tfidf"], "fit")
     reference = mistake_reference(tools, perfect)
     assert reference["largest_mistake_count"] == 0 and reference["valid_pairs"] == []
+
+
+def test_original_review_preserves_the_incorrect_answer():
+    plan, rows, traces = evaluation.load_reviewed_results(PLAN_PATH.parent)
+    assert len(traces) == 20
+    assert traces[3]["case_id"] == "data-02" and "Duplicate groups retained: 2" in traces[3]["answer"]
+    assert rows[3]["pass_fail"] == "fail" and rows[3]["controller_status"] == "answered"
+    assert Counter(row["pass_fail"] for row in rows) == {"pass": 17, "fail": 3}
+    assert sum(row["controller_status"] == "failed" for row in rows) == 2
+    ref = next(case["reference"] for case in plan["cases"] if case["id"] == "data-02")
+    assert ref["subset_audit"]["duplicate_groups_retained"] == 1
+    assert ref["training_audit"]["duplicate_groups_retained"] == 2
+
+
+def test_evaluation_archives_versioned_groups_and_detects_changes(tools, tmp_path):
+    plan = build_plan(tools)
+    args = {"method": "gmm", "k": 6, "cluster_id": 0}
+    client = ScriptedClient(request_tool("get_cluster", args),
+                            request_tool("find_examples", {"split": "fit", "filters": args, "limit": 2}, "b"),
+                            final_reply("Fixture only."))
+    # Exercise both group tools in a one-question offline evaluation.
+    plan["cases"] = [next(case for case in plan["cases"] if case["id"] == "group-03")]
+    directory = tmp_path / "recording"
+    assert run_evaluation(plan, AnalysisAgent(client, tools), directory, provider="fixture")
+    _, _, (trace,) = evaluation.load_reviewed_results(directory)
+    groups = GroupSnapshot.load(directory, plan)
+    assert trace["group_snapshot_sha256"] == groups.sha256
+    run_id = f"gmm_k6_seed0@{groups.version}"
+    assert trace["calls"][0]["result"]["data"]["run_id"] == run_id
+    assert run_id in trace["calls"][1]["result"]["data"]["run_ids"]
+    assert run_id in trace["evidence"]["run_ids"]
+    with pytest.raises(ValueError, match="Unknown group run"):
+        groups.run("gmm_k6_seed0@wrongversion")
+    path = directory / "groups/clusters.csv"
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="group files"):
+        evaluation.load_reviewed_results(directory)
 
 
 def test_evaluation_saves_all_executions_and_leaves_semantic_grading_pending(tools, tmp_path):
@@ -565,10 +628,14 @@ def test_live_evaluation_resumes_same_plan_after_quota_pause(monkeypatch, tmp_pa
 
     monkeypatch.setattr(evaluation, "load_api_settings", lambda: settings)
     monkeypatch.setattr(evaluation, "create_client", mock_client)
-    monkeypatch.setattr(evaluation, "OUTPUT_ROOT", tmp_path)
+    monkeypatch.setattr(evaluation, "OUTPUT_ROOT", tmp_path / "runs")
+    monkeypatch.setattr(evaluation, "LOCAL_PLAN", tmp_path / "agent_tests.json")
+    monkeypatch.setattr("sys.argv", ["scripts/evaluate_agent.py", "--write-plan"])
+    assert evaluation.main() == 0
+    assert read_json(evaluation.LOCAL_PLAN) == build_plan(AnalysisTools())
     monkeypatch.setattr("sys.argv", ["scripts/evaluate_agent.py", "--live"])
     assert evaluation.main() == 2
-    directory, = tmp_path.iterdir()
+    directory, = evaluation.OUTPUT_ROOT.iterdir()
     trace_path = directory / TRACE_NAME
     first, = evaluation.read_traces(trace_path)
     interrupted, = evaluation.read_traces(directory / evaluation.QUOTA_TRACES_NAME)

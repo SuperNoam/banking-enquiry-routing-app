@@ -13,7 +13,8 @@ from banking77.analysis.tools import AnalysisTools
 from banking77.app_data import (METHOD_NAMES, SPLIT_NAMES, category_counts, csv_bytes, percent, probability_table,
                       representatives, route_export, table, threshold_table)
 from banking77.common import ROOT, read_json
-from banking77.data import DEVELOPMENT_SPLITS
+from banking77.data import DEVELOPMENT_SPLITS, duplicate_counts
+from banking77.group_snapshot import GroupSnapshot
 from banking77.models import MODEL_NAMES, load_encoder
 
 TEAL = "#087f8c"
@@ -109,9 +110,14 @@ def data_overview(cfg, names):
     download("Download displayed messages", rows, f"{split}_{category}_messages.csv", "data_download")
     with st.expander("Split and duplicate audit"):
         audit = read_json(ROOT / "data/development_summary.json")
-        st.write(f"{audit['duplicate_groups_retained']} duplicate groups containing "
-                 f"{audit['messages_in_duplicate_groups']} messages are kept together. "
-                 f"{audit['conflicting_rows_excluded']} conflicting rows were excluded. Split seed is 42.")
+        local = duplicate_counts(subset)
+        st.write(f"**{SPLIT_NAMES[split]} only** · {len(subset):,} messages across all categories · "
+                 f"Duplicate groups: {local['duplicate_groups_retained']} "
+                 f"({local['messages_in_duplicate_groups']} messages).")
+        st.write(f"**All development subsets** · {audit['retained_train_rows']:,} messages · "
+                 f"Duplicate groups: {audit['duplicate_groups_retained']} "
+                 f"({audit['messages_in_duplicate_groups']} messages). "
+                 f"{audit['conflicting_rows_excluded']} conflicting rows were excluded before splitting. Split seed is 42.")
         st.dataframe(pd.DataFrame(audit["counts"]).rename(index=names), width="stretch")
 
 
@@ -120,7 +126,7 @@ def route_enquiry(tools):
     st.title("Route an enquiry")
     st.caption("Classify a new message using the saved model, adjusted probabilities and review rule.")
     with st.form("route_form"):
-        text = st.text_area("Customer enquiry", height=150, max_chars=20000,
+        text = st.text_area("Customer enquiry", height=150,
                             placeholder="My card has not arrived.", key="route_text")
         submitted = st.form_submit_button("Route enquiry", type="primary")
     if submitted:
@@ -162,9 +168,22 @@ def route_enquiry(tools):
     download("Download routing result", route_export(result), "routing_result.csv", "route_download")
 
 
-def explore_groups(cfg, names):
+def explore_groups(tools):
+    cfg, names = tools.config, tools.names
     st.title("Explore request groups")
     st.caption("Inspect saved seed-0 groups built from fit messages in the shared PCA space.")
+    source = st.radio("Group assignments", ["Current results", "Submitted evaluation"],
+                      horizontal=True, key="group_source")
+    if source == "Submitted evaluation":
+        directory = ROOT / "submission"
+        try:
+            snapshot = GroupSnapshot.load(directory, read_json(directory / "agent_tests.json"))
+        except (KeyError, ValueError):
+            st.error("The saved groups could not be verified. Restore the original evaluation files.")
+            return
+        st.caption("Use this snapshot for group numbers in the original agent answers.")
+    else:
+        snapshot = tools.groups
     default = cfg["clustering"]["default"]
     first, second, third = st.columns(3)
     methods = cfg["clustering"]["methods"]
@@ -173,11 +192,10 @@ def explore_groups(cfg, names):
                              format_func=METHOD_NAMES.get, key="group_method")
     k = second.selectbox("Number of groups", counts, index=counts.index(default["k"]), key="group_k")
     group = third.selectbox("Group", range(k), format_func=lambda value: f"Group {value}", key="group_id")
-    fit = table("data/development/fit.csv")
-    assignments = table("results/clusters.csv")
-    run = assignments[assignments.method.eq(method) & assignments.k.eq(k) & assignments.seed.eq(0)]
+    fit = snapshot.fit
+    run = snapshot.run(f"{method}_k{k}_seed0")
     selected = run[run.cluster_id.eq(group)]
-    st.caption(f"Run {method}_k{k}_seed0 · {len(fit):,} fit messages · 20 PCA dimensions")
+    st.caption(f"Run {run.run_id.iloc[0]} · {len(fit):,} fit messages · 20 PCA dimensions")
     members_tab, quality_tab = st.tabs(["Group contents", "Group quality"])
     with members_tab:
         left, right = st.columns([1, 2])
@@ -200,12 +218,12 @@ def explore_groups(cfg, names):
         else:
             st.caption("Five assigned messages nearest the centre in PCA space." if method == "kmeans"
                        else "Five assigned messages with the highest membership probability.")
-            examples = representatives(fit, assignments, method, k, group)
+            examples = representatives(fit, run, method, k, group)
             message_table(examples)
             download("Download representatives", examples, f"{method}_k{k}_group{group}_representatives.csv", "reps_download")
         download("Download group assignments", run, f"{method}_k{k}_seed0_assignments.csv", "assignments_download")
     with quality_tab:
-        quality = table("results/clustering_results.csv")
+        quality = snapshot.quality
         row = quality[quality.method.eq(method) & quality.k.eq(k)].iloc[0]
         first, second, third = st.columns(3)
         first.metric("Mean stability (ARI)", f"{row.mean_ari:.4f}")
@@ -213,7 +231,7 @@ def explore_groups(cfg, names):
         third.metric("Category entropy", f"{row.entropy_y:.4f} nats")
         st.subheader("All grouping comparisons")
         st.dataframe(quality, hide_index=True, width="stretch")
-        shuffled = table("results/clustering_shuffles.csv")
+        shuffled = snapshot.shuffles
         shuffled = shuffled[shuffled.method.eq(method) & shuffled.k.eq(k)]
         st.subheader("Association against shuffled labels")
         frequencies, edges = np.histogram(shuffled.mutual_information, bins=20)
@@ -474,7 +492,7 @@ def main():
     pages = {
         "Data overview": lambda: data_overview(cfg, names),
         "Route an enquiry": lambda: route_enquiry(tools),
-        "Explore request groups": lambda: explore_groups(cfg, names),
+        "Explore request groups": lambda: explore_groups(tools),
         "Compare models": lambda: compare_models(cfg, names),
         "Ask the analysis agent": lambda: analysis_agent(tools),
     }

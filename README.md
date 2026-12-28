@@ -9,7 +9,8 @@ categories and lets a support manager inspect the evidence behind each result.
 [Agent evaluation plan](submission/agent_tests.json)
 
 The [reviewed results](submission/agent_results.csv) cover all 20 planned live
-executions. Eighteen passed and two failed with HTTP 503. See the
+executions. Seventeen passed. One answer (`data-02`, trace 4) attributed both
+duplicate pairs to fit, and two requests failed with HTTP 503. See the
 [traces](submission/agent_traces.jsonl) and the separate
 [quota interruption](submission/quota_interruptions.jsonl). The report compares the
 agent with three [automated Streamlit trials](submission/ui_comparison.json) and
@@ -20,6 +21,11 @@ and no automatic retry. Executions 11 to 20 resumed after the daily quota reset.
 The HTTP 503 retry and the unrecognised-category check were added afterwards.
 An earlier start on 21 December, which stopped after one HTTP 503 failure, is not
 counted.
+
+All 20 original traces are unchanged. The AI log records the initial review.
+The plan here (version 2) keeps the original questions and repetitions, separates
+the duplicate counts and links group references to their saved assignments.
+The original plan and grading are available in commit `445f1a5`.
 
 ## Run the app
 
@@ -57,6 +63,11 @@ and prepares the agent's project settings. Route and the prediction tool reuse
 the same classifier. Only **Ask** needs an API key. The [checks](checks/)
 cover all five screens, exports, fitted statistics,
 tool validation, mocked provider requests and the evaluation runner.
+
+**Route an enquiry** and the agent's `predict_enquiry` tool count tokens with
+the saved encoder's tokenizer. The 256-token limit includes both boundary
+markers. If a message exceeds it, shorten the enquiry before resubmitting.
+Neither entry point returns a prediction for a truncated message.
 
 ## Data and category choice
 
@@ -103,6 +114,11 @@ breaks can shift line numbers in a text editor. Duplicate groups stay together.
 The seed-42 split preserves 1,117 fit,
 240 selection and 240 calibration messages. The 480 retained official test
 messages are evaluated after the settings and fitted models are frozen.
+
+Open **Data overview → Split and duplicate audit** to compare the selected
+subset (`subset_audit`) with all 1,597 development rows (`training_audit`).
+Fit contains one duplicate pair, selection has none and calibration contains
+one. Both pairs have consistent labels.
 
 Run the following **only to regenerate** the saved models, settings and results.
 
@@ -176,22 +192,39 @@ The app stores interactive traces locally in `results/runtime_traces.jsonl`.
 
 ### Check the submitted evidence offline
 
+Group numbers can change after retraining. To reproduce `group-03` (trace 15),
+open **Explore request groups → Submitted evaluation** and choose **Gaussian
+mixture**, **6** groups, **Group 0**. The saved version of `gmm_k6_seed0` is
+`gmm_k6_seed0@501441170d6b73e1`. It contains 275 enquiries, including 104
+labelled Card delivery. Choose **Current results** to inspect a new fit.
+
+The [group snapshot](banking77/group_snapshot.py) for the original traces
+uses the [fit rows](submission/groups/fit.csv),
+[assignments](submission/groups/clusters.csv),
+[quality measures](submission/groups/clustering_results.csv) and
+[label shuffles](submission/groups/clustering_shuffles.csv) from commit
+`445f1a5`. The plan stores the full SHA-256 fingerprint of these files.
+The app and CSV downloads show its first 16 characters in the group run ID.
+New evaluations archive their files before the first question, record the
+version in group results and traces, and verify the archive when resuming.
+
 These commands check the saved plan and match the reviewed results to their
 traces. They rebuild the report in `work/` using the original 22-second manual
-comparison and the code baseline before the startup change. No API key is needed.
+comparison and original submission commit. No API key is needed.
 
 ```powershell
 & $python -m scripts.evaluate_agent
 & $python -m scripts.evaluate_agent --check-results submission
-& $python -m scripts.build_report --evaluation submission --manual-seconds 22 --code-baseline 1a68f9f --output work/report.pdf
+& $python -m scripts.build_report --evaluation submission --manual-seconds 22 --code-baseline 445f1a5 --output work/report.pdf
 ```
 
 ### Run a new evaluation with an API key
 
 1. Check the [12 questions and reference answers](submission/agent_tests.json) offline
    with `& $python -m scripts.evaluate_agent`. Four questions run three times each. The
-   others run once. If statistics change, regenerate and review the references
-   with `& $python -m scripts.evaluate_agent --write-plan`.
+   others run once. For a new run, use `& $python -m scripts.evaluate_agent --write-plan`
+   and review `work/agent_tests.json`. This local plan uses the current groups
+   and takes precedence for new live runs. It leaves the submitted plan intact.
 2. When ready to contact the API, run `& $python -m scripts.evaluate_agent --live --delay 20`.
    The [runner](scripts/evaluate_agent.py) prints a directory under `work/agent_evaluation/`.
    Save that path as `$run` in PowerShell. A question can use several requests.
@@ -223,7 +256,8 @@ $seconds = Read-Host 'Seconds for the verified manual comparison'
 & $python -m scripts.build_report --evaluation $run --manual-seconds $seconds --output work/new-evaluation.pdf
 ```
 
-The builder includes written analysis of the submitted runs. Review the
+The builder requires the submitted configuration and reference plan, including
+the group version. It includes written analysis of the submitted runs. Review the
 timings, failures, tool calls and conclusions against any new evidence
 before publishing a replacement.
 

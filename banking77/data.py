@@ -84,6 +84,17 @@ def source_rows(path, prefix, intents):
     return df
 
 
+def duplicate_counts(rows):
+    """Count groups within exactly the supplied rows, using the original split keys."""
+    sizes = rows.dup_group_id.value_counts()
+    repeated = sizes[sizes > 1]
+    return {
+        "duplicate_groups_retained": len(repeated),
+        "messages_in_duplicate_groups": int(repeated.sum()),
+        "extra_duplicate_instances": int((repeated - 1).sum()),
+    }
+
+
 def prepare_development(root=ROOT):
     """Write the training audit and three development subsets without reading test data."""
     intents = load_intents(root / "config/intents.json")
@@ -93,9 +104,7 @@ def prepare_development(root=ROOT):
     excluded_mask = train.dup_group_id.isin(conflicts)
     excluded = train[excluded_mask].copy()
     retained = train[~excluded_mask].copy()
-    sizes = retained.groupby("dup_group_id").size()
-    repeated = sizes[sizes > 1]
-    retained["is_duplicate_group"] = retained.dup_group_id.isin(repeated.index)
+    retained["is_duplicate_group"] = retained.dup_group_id.duplicated(keep=False)
     retained["split"] = _assign_stratified_group_splits(retained, intents["category_order"])
     audit = {
         "seed": SPLIT_SEED,
@@ -105,9 +114,7 @@ def prepare_development(root=ROOT):
         "conflicting_groups_excluded": len(conflicts),
         "conflicting_rows_excluded": len(excluded),
         "excluded_source_ids": excluded.source_id.tolist(),
-        "duplicate_groups_retained": len(repeated),
-        "messages_in_duplicate_groups": int(repeated.sum()),
-        "extra_duplicate_instances": int((repeated - 1).sum()),
+        **duplicate_counts(retained),
         "counts": pd.crosstab(retained.category, retained.split).reindex(intents["category_order"]).to_dict(),
         "test_access": "Not read in preparation, model selection, calibration, or clustering",
     }
